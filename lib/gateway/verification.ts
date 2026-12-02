@@ -6,7 +6,7 @@ import type { NormalizedUsage, ProviderId } from "@/lib/providers/types";
 import { completeChat, GatewayTransportError } from "./transport";
 
 /** Cheapest first; every candidate exists in the seeded pricing catalog. */
-const VERIFY_MODELS: Record<ProviderId, string[]> = {
+const VERIFY_MODELS: Partial<Record<ProviderId, string[]>> = {
   openai: ["gpt-4.1-mini", "gpt-4o-mini", "gpt-4.1-nano"],
   anthropic: ["claude-3-5-haiku", "claude-sonnet-4"],
   gemini: ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],

@@ -1,5 +1,6 @@
 import { getAdapter } from "@/lib/providers";
 import { PROVIDER_IDS } from "@/lib/providers/types";
+import { communityConfig } from "@/lib/community/config";
 import { classifyTask } from "./classify";
 import { costForEstimate, estimateTokens, requestedOutputCap } from "./estimate";
 import {
@@ -247,7 +248,15 @@ export function selectModel(
   const available = new Set(context.availableProviders);
   const policyId = policy?.id ?? null;
   const requestedRaw = (context.requestedModel ?? request.model ?? "").trim();
-  const routableCatalog = catalog.filter((entry) => entry.category !== "embedding" && entry.maxOutput > 0);
+  // Mock fixtures are local developer aids. They are reachable only when the caller
+  // explicitly requests mock/<model>; automatic and recommendation routing never select them.
+  const allowMock = mode === "manual" && communityConfig().mockProviderEnabled;
+  const routableCatalog = catalog.filter(
+    (entry) =>
+      entry.category !== "embedding" &&
+      entry.maxOutput > 0 &&
+      (allowMock || entry.provider !== "mock"),
+  );
 
   const excluded: ExcludedCandidate[] = [];
   const fitsContext = (entry: CatalogModel): string | null => {

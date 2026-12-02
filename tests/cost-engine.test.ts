@@ -7,7 +7,7 @@ import type { ApiKeyContext } from "@/lib/auth";
 import { modelPricing, usageEvents } from "@/lib/db/schema";
 import { resolvePricing } from "@/lib/pricing-db";
 import { addPricing, createOrg, createProject, createTestApiKey, createTestDb, testCtx } from "./helpers/db";
-import { ingestEvent } from "@/lib/ingest";
+import { ingestEvent, IngestionError } from "@/lib/ingest";
 
 const gpt41: PricingLike = {
   provider: "openai",
@@ -216,6 +216,55 @@ describe("versioned pricing and ingestion", () => {
     await ingestEvent(db, ctx, payload);
     const result = await ingestEvent(db, testCtx(otherOrg, otherProject, { apiKeyId: otherKey }), payload);
     assert.equal(result.duplicate, false);
+  });
+
+  it("rejects reserved, oversized or deeply nested metadata", async () => {
+    const base = {
+      provider: "openai" as const,
+      model: "gpt-4.1",
+      inputTokens: 10,
+      occurredAt: "2026-05-01T00:00:00.000Z",
+    };
+
+    await assert.rejects(
+      ingestEvent(db, ctx, { ...base, metadata: { promptChars: 1 } }),
+      (error: unknown) => error instanceof IngestionError && error.code === "validation_error",
+    );
+
+    await assert.rejects(
+      ingestEvent(db, ctx, { ...base, metadata: { big: "x".repeat(9_000) } }),
+      (error: unknown) => error instanceof IngestionError && error.code === "validation_error",
+    );
+
+    let deep: Record<string, unknown> = { leaf: true };
+    for (let i = 0; i < 6; i += 1) deep = { nested: deep };
+    await assert.rejects(
+      ingestEvent(db, ctx, { ...base, metadata: deep }),
+      (error: unknown) => error instanceof IngestionError && error.code === "validation_error",
+    );
+
+    const tooManyTags = Object.fromEntries(
+      Array.from({ length: 33 }, (_, i) => [`tag${i}`, "value"]),
+    );
+    await assert.rejects(
+      ingestEvent(db, ctx, { ...base, tags: tooManyTags }),
+      (error: unknown) => error instanceof IngestionError && error.code === "validation_error",
+    );
+  });
+
+  it("stores bounded metadata and tags", async () => {
+    const result = await ingestEvent(db, ctx, {
+      provider: "openai",
+      model: "gpt-4.1",
+      inputTokens: 10,
+      occurredAt: "2026-05-02T00:00:00.000Z",
+      requestId: "metadata-bounded",
+      tags: { team: "platform", env: "staging" },
+      metadata: { traceId: "abc", nested: { depth: 1 } },
+    });
+    const rows = await db.select().from(usageEvents).where(eq(usageEvents.id, result.id));
+    assert.deepEqual(rows[0]?.tags, { team: "platform", env: "staging" });
+    assert.deepEqual(rows[0]?.metadata, { traceId: "abc", nested: { depth: 1 } });
   });
 
   it("rejects events without an effective price instead of guessing", async () => {

@@ -1,6 +1,11 @@
 import { logEvent } from "./log";
+import { demoEnvIssues } from "./demo";
+import { communityEnvIssues } from "./community/config";
 
 export type EnvIssue = { key: string; message: string };
+
+/** Plain env bag so validators stay unit-testable with partial fixtures. */
+export type EnvLike = Record<string, string | undefined>;
 
 export type EnvValidation = {
   production: boolean;
@@ -15,7 +20,7 @@ function encryptionKeyBytes(raw: string): number {
 
 /** Pure validation so it can be unit-tested without touching the real process env. */
 export function validateEnv(
-  env: NodeJS.ProcessEnv = process.env,
+  env: EnvLike = process.env,
   nodeEnv: string = env.NODE_ENV ?? "development",
 ): EnvValidation {
   const errors: EnvIssue[] = [];
@@ -34,6 +39,15 @@ export function validateEnv(
     } else if (!encryptionKeyBytes(encryptionKey)) {
       errors.push({ key: "ENCRYPTION_KEY", message: "ENCRYPTION_KEY must be a base64-encoded 32-byte key." });
     }
+    if (!env.DATABASE_URL?.trim()) {
+      errors.push({
+        key: "DATABASE_URL",
+        message: "DATABASE_URL is required in production; the embedded PGlite database is development/test only.",
+      });
+    }
+    if (env.PGLITE_DATA_DIR?.trim()) {
+      errors.push({ key: "PGLITE_DATA_DIR", message: "PGLITE_DATA_DIR must not be set in production." });
+    }
   } else {
     if (!authSecret) warnings.push({ key: "AUTH_SECRET", message: "AUTH_SECRET is unset; a development-only fallback is used." });
     if (!encryptionKey) warnings.push({ key: "ENCRYPTION_KEY", message: "ENCRYPTION_KEY is unset; a development-only fallback is used." });
@@ -51,6 +65,21 @@ export function validateEnv(
   if (redisUrl && !redisUrl.startsWith("https://")) {
     errors.push({ key: "UPSTASH_REDIS_REST_URL", message: "UPSTASH_REDIS_REST_URL must use https." });
   }
+  if (production && !redisUrl) {
+    warnings.push({
+      key: "UPSTASH_REDIS_REST_URL",
+      message:
+        "Rate limits use per-process memory because Upstash is not configured. This is single-instance only: N instances allow roughly N× the configured request rate.",
+    });
+  }
+
+  errors.push(...demoEnvIssues(env, nodeEnv));
+
+  // Community-edition switches (tenancy, signup, setup token, mock provider) never relax
+  // the production checks above; they only add stricter constraints.
+  const community = communityEnvIssues(env, nodeEnv);
+  errors.push(...community.errors);
+  warnings.push(...community.warnings);
 
   const trust = env.TRUST_PROXY?.toLowerCase();
   if (trust && !["0", "1", "true", "false"].includes(trust)) {
@@ -61,7 +90,7 @@ export function validateEnv(
 }
 
 /** Fails fast at server boot when production secrets are missing or malformed. */
-export function assertEnv(env: NodeJS.ProcessEnv = process.env): EnvValidation {
+export function assertEnv(env: EnvLike = process.env): EnvValidation {
   const result = validateEnv(env);
   for (const warning of result.warnings) {
     logEvent("warn", "env.warning", { key: warning.key, message: warning.message });
@@ -75,7 +104,14 @@ export function assertEnv(env: NodeJS.ProcessEnv = process.env): EnvValidation {
   return result;
 }
 
-export function trustProxyHeaders(env: NodeJS.ProcessEnv = process.env): boolean {
+export type DatabaseBackend = "postgres" | "pglite";
+
+/** Which driver the process actually uses. Never includes the connection string. */
+export function databaseBackend(env: EnvLike = process.env): DatabaseBackend {
+  return env.DATABASE_URL?.trim() ? "postgres" : "pglite";
+}
+
+export function trustProxyHeaders(env: EnvLike = process.env): boolean {
   const value = env.TRUST_PROXY?.toLowerCase();
   if (value === "1" || value === "true") return true;
   if (value === "0" || value === "false") return false;

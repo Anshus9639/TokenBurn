@@ -18,6 +18,8 @@ const contentSecurityPolicy = [
 ].join("; ");
 
 const nextConfig: NextConfig = {
+  // Self-hosted deployments run the traced server from .next/standalone.
+  output: "standalone",
   poweredByHeader: false,
   serverExternalPackages: ["@electric-sql/pglite"],
   experimental: {

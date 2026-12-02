@@ -1,0 +1,71 @@
+# TokenBurn community edition - single-instance Compose deployment.
+#
+#   cp .env.docker.example .env   # then fill in the secrets
+#   docker compose up -d --build
+#
+# PostgreSQL is required in production. Redis is optional; without Upstash the
+# rate limiter is per process, which is correct for the single app instance here.
+name: tokenburn
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tokenburn
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (use a URL-safe value)}
+      POSTGRES_DB: tokenburn
+    volumes:
+      - tokenburn-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tokenburn -d tokenburn"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # The database port is intentionally not published.
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://tokenburn:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/tokenburn
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}
+      TOKENBURN_BASE_URL: ${TOKENBURN_BASE_URL:-http://localhost:3000}
+      TOKENBURN_TENANCY: ${TOKENBURN_TENANCY:-single}
+      TOKENBURN_ALLOW_SIGNUP: ${TOKENBURN_ALLOW_SIGNUP:-false}
+      TOKENBURN_MOCK_PROVIDER: ${TOKENBURN_MOCK_PROVIDER:-false}
+      TOKENBURN_SETUP_TOKEN: ${TOKENBURN_SETUP_TOKEN:-}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      # Optional shared rate limits (single instance does not need this):
+      # UPSTASH_REDIS_REST_URL: ${UPSTASH_REDIS_REST_URL:-}
+      # UPSTASH_REDIS_REST_TOKEN: ${UPSTASH_REDIS_REST_TOKEN:-}
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    volumes:
+      # Persists the one-time setup token across restarts until setup completes.
+      - tokenburn-data:/app/.data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+    stop_grace_period: 30s
+
+volumes:
+  tokenburn-db:
+  tokenburn-data:

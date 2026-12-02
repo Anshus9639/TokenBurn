@@ -138,6 +138,20 @@ export default async function AnalyticsPage({
         </Button>
       </PageHeader>
 
+      {data.totals.syntheticRequests > 0 ? (
+        <div className="panel border-accent-amber/40 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="warn">Synthetic usage in range</Badge>
+            <span className="text-[12px] text-ink-muted">
+              {formatInt(data.totals.syntheticRequests)} of {formatInt(data.totals.requests)} events (
+              {formatPercent(pct(data.totals.syntheticRequests, data.totals.requests))}) are labelled synthetic, worth{" "}
+              {formatUSD(data.totals.syntheticCostUsd)} of this range. They come from the mock provider or the demo
+              fixture, never from a provider-reported charge. Exclude them before reconciling spend.
+            </span>
+          </div>
+        </div>
+      ) : null}
+
       <Card>
         <CardContent className="px-4 py-3">
           <form method="get" action="/analytics" className="space-y-3">

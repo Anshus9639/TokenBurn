@@ -7,6 +7,12 @@ import { memberships, organizations, providers, users, type OrgSettings } from "
 import { requireAction, clientMeta, AuthError } from "@/lib/auth";
 import { writeAudit } from "@/lib/audit";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
+import {
+  createPricingDraft,
+  publishPricingVersion,
+  retirePricingVersion,
+  PricingError,
+} from "@/lib/pricing-db";
 import { envKeyName, envProviderKey } from "@/lib/providers/env-keys";
 import { verifyProviderCompletion } from "@/lib/gateway/verification";
 import { PROVIDERS, type Provider } from "@/lib/constants";
@@ -391,4 +397,151 @@ export async function disconnectProviderAction(formData: FormData): Promise<void
   });
 
   revalidatePath("/settings");
+}
+
+function formNumber(formData: FormData, key: string): number {
+  return Number(String(formData.get(key) ?? "").replace(/,/g, "").trim());
+}
+
+export async function createPricingDraftAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    const session = await requireAction("manage_pricing");
+    const db = await getDb();
+    const provider = String(formData.get("provider") ?? "").trim().toLowerCase();
+    if (!(PROVIDERS as readonly string[]).includes(provider)) return { error: "Unknown provider." };
+    const effectiveRaw = String(formData.get("effectiveFrom") ?? "").trim();
+    const effectiveFrom = effectiveRaw ? new Date(`${effectiveRaw}T00:00:00.000Z`) : new Date();
+
+    const draft = await createPricingDraft(
+      db,
+      {
+        provider,
+        model: String(formData.get("model") ?? ""),
+        displayName: String(formData.get("displayName") ?? ""),
+        family: String(formData.get("family") ?? "") || null,
+        category: String(formData.get("category") ?? "mid"),
+        inputPerM: formNumber(formData, "inputPerM"),
+        cachedInputPerM: formNumber(formData, "cachedInputPerM"),
+        outputPerM: formNumber(formData, "outputPerM"),
+        cacheWritePerM: String(formData.get("cacheWritePerM") ?? "").trim() ? formNumber(formData, "cacheWritePerM") : null,
+        contextWindow: formNumber(formData, "contextWindow"),
+        maxOutput: formNumber(formData, "maxOutput"),
+        qualityScore: formNumber(formData, "qualityScore"),
+        typicalLatencyMs: formNumber(formData, "typicalLatencyMs"),
+        effectiveFrom,
+        sourceUrl: String(formData.get("sourceUrl") ?? "").trim(),
+        verified: formData.get("verified") === "on",
+        notes: String(formData.get("notes") ?? "") || null,
+      },
+      { email: session.user.email },
+    );
+
+    const meta = await clientMeta();
+    await writeAudit(db, {
+      orgId: session.org.id,
+      actorId: session.user.id,
+      actorEmail: session.user.email,
+      action: "pricing.draft_created",
+      targetType: "pricing_version",
+      targetId: draft.id,
+      summary: `Drafted ${provider}/${draft.model} pricing v${draft.version}`,
+      metadata: {
+        rates: { inputPerM: draft.inputPerM, cachedInputPerM: draft.cachedInputPerM, outputPerM: draft.outputPerM },
+        effectiveFrom: draft.effectiveFrom.toISOString(),
+        sourceUrl: draft.sourceUrl,
+        verified: draft.verified,
+      },
+      ip: meta.ip,
+      userAgent: meta.userAgent,
+    });
+
+    revalidatePath("/settings");
+    return {
+      ok: true,
+      message: `Draft v${draft.version} for ${provider}/${draft.model} saved. Publish it before it can price usage.`,
+    };
+  } catch (error) {
+    if (error instanceof PricingError) return { error: error.message };
+    if (error instanceof AuthError) return { error: error.message };
+    console.error("[settings] createPricingDraft failed", error);
+    return { error: "Could not create the pricing draft." };
+  }
+}
+
+export async function publishPricingVersionAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    const session = await requireAction("manage_pricing");
+    const db = await getDb();
+    const id = String(formData.get("id") ?? "");
+    if (!id) return { error: "Missing pricing version." };
+
+    const published = await publishPricingVersion(db, id, { email: session.user.email });
+
+    const meta = await clientMeta();
+    await writeAudit(db, {
+      orgId: session.org.id,
+      actorId: session.user.id,
+      actorEmail: session.user.email,
+      action: "pricing.published",
+      targetType: "pricing_version",
+      targetId: id,
+      summary: `Published ${published.provider}/${published.model} pricing v${published.version}`,
+      metadata: {
+        rates: {
+          inputPerM: published.inputPerM,
+          cachedInputPerM: published.cachedInputPerM,
+          outputPerM: published.outputPerM,
+        },
+        effectiveFrom: published.effectiveFrom.toISOString(),
+        sourceUrl: published.sourceUrl,
+        verified: published.verified,
+      },
+      ip: meta.ip,
+      userAgent: meta.userAgent,
+    });
+
+    revalidatePath("/settings");
+    return { ok: true, message: `Published v${published.version}: ${published.provider}/${published.model} is billable now.` };
+  } catch (error) {
+    if (error instanceof PricingError) return { error: error.message };
+    if (error instanceof AuthError) return { error: error.message };
+    console.error("[settings] publishPricingVersion failed", error);
+    return { error: "Could not publish the pricing version." };
+  }
+}
+
+export async function retirePricingVersionAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    const session = await requireAction("manage_pricing");
+    const db = await getDb();
+    const id = String(formData.get("id") ?? "");
+    if (!id) return { error: "Missing pricing version." };
+
+    const retired = await retirePricingVersion(db, id, { email: session.user.email });
+
+    const meta = await clientMeta();
+    await writeAudit(db, {
+      orgId: session.org.id,
+      actorId: session.user.id,
+      actorEmail: session.user.email,
+      action: "pricing.retired",
+      targetType: "pricing_version",
+      targetId: id,
+      summary: `Retired ${retired.provider}/${retired.model} pricing v${retired.version}`,
+      metadata: { effectiveFrom: retired.effectiveFrom.toISOString(), sourceUrl: retired.sourceUrl },
+      ip: meta.ip,
+      userAgent: meta.userAgent,
+    });
+
+    revalidatePath("/settings");
+    return {
+      ok: true,
+      message: `Retired v${retired.version}. Historical events keep their original cost; new usage is unpriced until you publish a current rate.`,
+    };
+  } catch (error) {
+    if (error instanceof PricingError) return { error: error.message };
+    if (error instanceof AuthError) return { error: error.message };
+    console.error("[settings] retirePricingVersion failed", error);
+    return { error: "Could not retire the pricing version." };
+  }
 }

@@ -65,12 +65,14 @@ export async function GET(request: Request) {
         output_tokens: string;
         errors: string;
         avg_latency: string;
+        synthetic: string;
       }>(
         `select coalesce(sum(ue.cost_usd), 0)::float8 as cost, count(*)::int as requests,
                 coalesce(sum(ue.input_tokens), 0)::int as input_tokens,
                 coalesce(sum(ue.cached_input_tokens), 0)::int as cached_tokens,
                 coalesce(sum(ue.output_tokens), 0)::int as output_tokens,
                 count(*) filter (where ue.status_code >= 400)::int as errors,
+                count(*) filter (where ue.is_synthetic)::int as synthetic,
                 coalesce(avg(ue.latency_ms), 0)::float8 as avg_latency
            from usage_events ue where ${where}`,
         params,
@@ -100,6 +102,7 @@ export async function GET(request: Request) {
           outputTokens: Number(t?.output_tokens ?? 0),
           errorRate: Number(t?.requests ?? 0) > 0 ? Number(t?.errors ?? 0) / Number(t?.requests) : 0,
           avgLatencyMs: Number(t?.avg_latency ?? 0),
+          syntheticRequests: Number(t?.synthetic ?? 0),
         },
         groupBy,
         groups: groups.rows.map((r) => ({

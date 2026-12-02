@@ -1,0 +1,31 @@
+TokenBurn
+Copyright (C) 2026 TokenBurn contributors
+
+This program is free software: you can redistribute it and/or modify it under the terms of the
+GNU Affero General Public License as published by the Free Software Foundation, version 3 only.
+See LICENSE for the full text.
+
+The TokenBurn name and logo are project trademarks. The AGPL license does not grant permission to
+use them to imply endorsement of a fork or derivative service.
+
+## Third-party software
+
+TokenBurn depends on open-source packages distributed under their own licenses, including MIT,
+Apache-2.0, ISC and BSD-2-Clause/BSD-3-Clause. The authoritative dependency list is package-lock.json;
+the audit and license summary is documented in docs/licensing.md.
+
+Notable dependencies:
+
+- Next.js, React, Radix UI, Tailwind CSS, Recharts, Drizzle ORM, Zod — MIT.
+- postgres (porsager) — Unlicense.
+- @electric-sql/pglite — Apache-2.0.
+- Geist and JetBrains Mono fonts — SIL Open Font License 1.1.
+- Lucide icons — ISC.
+
+No third-party package is vendored or modified in this repository unless noted in the file header.
+
+## Documentation and examples
+
+Files under docs/ that describe the HTTP API, and example code intended for integration, are
+licensed under Apache-2.0 so they can be reused by SDKs and integrations. The application source
+remains AGPL-3.0-only.

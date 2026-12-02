@@ -67,6 +67,9 @@ export async function askCoachAction(_prev: ActionState, formData: FormData): Pr
     if (question.length < 4) return { error: "Ask a slightly longer question." };
     if (question.length > 500) return { error: "Keep questions under 500 characters." };
     const limit = await rateLimit(`coach:${session.user.id}`, 20, 60 * 60_000);
+    if (limit.backend === "unavailable") {
+      return { error: "The coach is temporarily unavailable because rate limiting is offline. Try again shortly." };
+    }
     if (!limit.ok) return { error: "Coach rate limit reached. Try again in a few minutes." };
 
     const db = await getDb();

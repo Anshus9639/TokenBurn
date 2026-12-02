@@ -30,12 +30,12 @@ function capture(method: "log" | "warn" | "error", fn: () => void): string[] {
 }
 
 describe("environment validation", () => {
-  it("rejects production without strong auth and encryption secrets", () => {
+  it("rejects production without strong auth, encryption and database configuration", () => {
     const result = validateEnv({ NODE_ENV: "production" });
     assert.equal(result.production, true);
     assert.deepEqual(
       result.errors.map((issue) => issue.key).sort(),
-      ["AUTH_SECRET", "ENCRYPTION_KEY"],
+      ["AUTH_SECRET", "DATABASE_URL", "ENCRYPTION_KEY"],
     );
   });
 
@@ -98,7 +98,7 @@ describe("structured logging", () => {
     const lines = capture("log", () => {
       logEvent("info", "gateway.request_finalized", {
         orgId: "org_1",
-        apiKey: "sk-ant-abcdefgh12345678",
+        apiKey: "sk-ant-test-abcdefgh12345678",
         message: "upstream rejected Bearer abcdefgh1234",
         nested: { password: "hunter2", provider: "openai" },
         error: new Error("failed with sk-abcdefgh12345678"),

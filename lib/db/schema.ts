@@ -181,14 +181,23 @@ export const modelPricing = pgTable(
     effectiveFrom: timestamp("effective_from", { withTimezone: true, mode: "date" }).notNull(),
     supersededAt: timestamp("superseded_at", { withTimezone: true, mode: "date" }),
     source: text("source").notNull().default("internal-catalog"),
+    sourceUrl: text("source_url"),
+    verified: boolean("verified").notNull().default(false),
+    verifiedAt: timestamp("verified_at", { withTimezone: true, mode: "date" }),
+    status: text("status").notNull().default("published"),
+    publishedAt: timestamp("published_at", { withTimezone: true, mode: "date" }),
+    publishedBy: text("published_by"),
     notes: text("notes"),
     isActive: boolean("is_active").notNull().default(true),
   },
   (t) => [
     uniqueIndex("model_pricing_provider_model_version_uq").on(t.provider, t.model, t.version),
     index("model_pricing_lookup_idx").on(t.provider, t.model, t.effectiveFrom),
+    index("model_pricing_status_idx").on(t.status),
   ],
 );
+
+export type PricingStatus = "draft" | "published" | "retired";
 
 export type CostBreakdown = {
   inputUsd: number;

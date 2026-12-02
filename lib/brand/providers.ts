@@ -1,4 +1,4 @@
-export type BrandProviderId = "openai" | "anthropic" | "gemini" | "groq" | "mistral" | "custom";
+export type BrandProviderId = "openai" | "anthropic" | "gemini" | "groq" | "mistral" | "mock" | "custom";
 
 export type ProviderBrand = {
   id: BrandProviderId;
@@ -53,6 +53,14 @@ export const PROVIDER_BRAND: Record<BrandProviderId, ProviderBrand> = {
     tint: "rgba(255,130,5,0.12)",
     chartOrder: 4,
   },
+  mock: {
+    id: "mock",
+    label: "TokenBurn Mock (synthetic)",
+    short: "Mock",
+    color: "#A78BFA",
+    tint: "rgba(167,139,250,0.14)",
+    chartOrder: 8,
+  },
   custom: {
     id: "custom",
     label: "Custom provider",
@@ -74,6 +82,8 @@ const ALIASES: Record<string, BrandProviderId> = {
   mistral: "mistral",
   "mistral-ai": "mistral",
   mistralai: "mistral",
+  mock: "mock",
+  tokenburn: "mock",
 };
 
 export function normalizeProviderId(value: string | null | undefined): BrandProviderId {
@@ -106,6 +116,7 @@ export function providerForModel(
   }
   if (bare.startsWith("claude")) return PROVIDER_BRAND.anthropic;
   if (bare.startsWith("gemini")) return PROVIDER_BRAND.gemini;
+  if (bare.startsWith("echo-")) return PROVIDER_BRAND.mock;
   if (bare.startsWith("mistral") || bare.startsWith("mixtral") || bare.startsWith("codestral")) {
     return PROVIDER_BRAND.mistral;
   }

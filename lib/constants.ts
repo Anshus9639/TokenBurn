@@ -31,6 +31,7 @@ export const PROVIDER_LABEL: Record<string, string> = {
   gemini: "Google Gemini",
   groq: "Groq",
   mistral: "Mistral AI",
+  mock: "TokenBurn Mock (synthetic)",
   custom: "Custom",
 };
 

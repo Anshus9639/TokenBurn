@@ -12,10 +12,14 @@ export function AuthForm({
   mode,
   action,
   demo,
+  signupEnabled = false,
+  setupRequired = false,
 }: {
   mode: "login" | "signup";
   action: (state: ActionState, formData: FormData) => Promise<ActionState>;
   demo?: { email: string; password: string };
+  signupEnabled?: boolean;
+  setupRequired?: boolean;
 }) {
   const [email, setEmail] = React.useState(mode === "login" ? demo?.email ?? "" : "");
   const [password, setPassword] = React.useState("");
@@ -67,38 +71,60 @@ export function AuthForm({
 
       {mode === "login" ? (
         <div className="space-y-3 border-t border-hairline-faint pt-5">
-          <div className="flex items-center justify-between">
-            <span className="kicker">Demo workspace</span>
-            {demo ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setEmail(demo.email);
-                  setPassword(demo.password);
-                }}
-              >
-                Use demo credentials
-              </Button>
-            ) : null}
-          </div>
-          <div className="rounded-md border border-hairline bg-[#0D0D0D] px-3 py-2.5 font-mono text-[11px] leading-relaxed text-ink-faint">
-            <div className="flex justify-between gap-4">
-              <span>email</span>
-              <span className="text-ink-muted">{demo?.email ?? "demo@tokenburn.dev"}</span>
-            </div>
-            <div className="flex justify-between gap-4">
-              <span>password</span>
-              <span className="text-ink-muted">{demo?.password ?? "tokenburn-demo"}</span>
-            </div>
-          </div>
+          {demo ? (
+            <>
+              <div className="flex items-center justify-between">
+                <span className="kicker">Demo workspace</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setEmail(demo.email);
+                    setPassword(demo.password);
+                  }}
+                >
+                  Use demo credentials
+                </Button>
+              </div>
+              <div className="rounded-md border border-hairline bg-[#0D0D0D] px-3 py-2.5 font-mono text-[11px] leading-relaxed text-ink-faint">
+                <div className="flex justify-between gap-4">
+                  <span>email</span>
+                  <span className="text-ink-muted">{demo.email}</span>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <span>password</span>
+                  <span className="text-ink-muted">{demo.password}</span>
+                </div>
+              </div>
+            </>
+          ) : null}
           <p className="text-[11px] leading-relaxed text-ink-faint">
-            New here?{" "}
-            <Link href="/signup" className="text-ink underline decoration-hairline-strong underline-offset-4 hover:decoration-white">
-              Create a workspace
-            </Link>{" "}
-            — new workspaces start empty and ingest live keys.
+            {setupRequired ? (
+              <>
+                First run?{" "}
+                <Link
+                  href="/setup"
+                  className="text-ink underline decoration-hairline-strong underline-offset-4 hover:decoration-white"
+                >
+                  Complete administrator setup
+                </Link>
+                .
+              </>
+            ) : signupEnabled ? (
+              <>
+                New here?{" "}
+                <Link
+                  href="/signup"
+                  className="text-ink underline decoration-hairline-strong underline-offset-4 hover:decoration-white"
+                >
+                  Create a workspace
+                </Link>
+                .
+              </>
+            ) : (
+              <>Accounts are created by an administrator. Ask your owner for an invitation.</>
+            )}
           </p>
         </div>
       ) : (

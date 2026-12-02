@@ -1,5 +1,8 @@
-export const PROVIDER_IDS = ["openai", "anthropic", "gemini", "groq", "mistral"] as const;
+export const PROVIDER_IDS = ["openai", "anthropic", "gemini", "groq", "mistral", "mock"] as const;
 export type ProviderId = (typeof PROVIDER_IDS)[number];
+
+/** Real providers that call a remote API. The mock provider is local-only. */
+export const REMOTE_PROVIDER_IDS = ["openai", "anthropic", "gemini", "groq", "mistral"] as const;
 
 export type UsageProvenance = "provider_reported" | "estimated" | "reconciled" | "synthetic";
 

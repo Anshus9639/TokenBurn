@@ -12,7 +12,8 @@ import { budgetSpend } from "@/lib/governance";
 import { getActiveCatalog, type PricingRecord } from "@/lib/pricing-db";
 import { decryptSecret } from "@/lib/crypto";
 import { withEnvProviderKeys } from "@/lib/providers/env-keys";
-import type { ApiKeyContext } from "@/lib/auth";
+import { communityConfig } from "@/lib/community/config";
+import { resolveEnvironment, type ApiKeyContext } from "@/lib/auth";
 
 export type ActivePolicy = typeof routingPolicies.$inferSelect;
 
@@ -92,7 +93,7 @@ export async function loadGatewayContext(
   opts: { feature?: string | null; environment?: string | null } = {},
 ): Promise<GatewayContext> {
   const feature = sanitizeFeature(opts.feature);
-  const environment = (opts.environment ?? ctx.environment ?? "production").slice(0, 40);
+  const environment = resolveEnvironment(ctx, opts.environment).slice(0, 40);
 
   const orgRows = await db
     .select({ settings: organizations.settings })
@@ -134,6 +135,9 @@ export async function loadGatewayContext(
     }
   }
   withEnvProviderKeys(credentials);
+  // The local mock provider has no credential. It becomes routable only when the operator
+  // explicitly enables it, and it is never selected by automatic or recommendation routing.
+  if (communityConfig().mockProviderEnabled) credentials.set("mock", "mock-local");
 
   const catalog = await getActiveCatalog(db);
   const budgetRemainingUsd = await hardBudgetHeadroom(db, ctx.orgId, ctx.projectId, feature, settings);

@@ -15,8 +15,22 @@ import { rateLimit } from "@/lib/cache";
 import { trustProxyHeaders } from "@/lib/env";
 import { ROLE_RANK, type Role } from "@/lib/constants";
 
-export const SESSION_COOKIE = "tb_session";
+const SESSION_COOKIE_BASE = "tb_session";
+/**
+ * Production uses the `__Host-` prefix, which forces a Secure, path-scoped cookie that cannot
+ * be set by a sibling subdomain. Development keeps the plain name so it works over http.
+ */
+export const SESSION_COOKIE =
+  process.env.NODE_ENV === "production" ? `__Host-${SESSION_COOKIE_BASE}` : SESSION_COOKIE_BASE;
 const SESSION_DAYS = 30;
+
+function readSessionCookie(store: Awaited<ReturnType<typeof cookies>>): string | undefined {
+  // Also read the unprefixed name so a release upgrade does not sign everyone out.
+  const current = store.get(SESSION_COOKIE)?.value;
+  if (current) return current;
+  if (SESSION_COOKIE !== SESSION_COOKIE_BASE) return store.get(SESSION_COOKIE_BASE)?.value;
+  return undefined;
+}
 
 export type SessionContext = {
   user: { id: string; email: string; name: string; jobTitle: string | null };
@@ -59,17 +73,18 @@ export async function createSession(userId: string, orgId: string, ip?: string, 
 
 export async function destroySession() {
   const store = await cookies();
-  const token = store.get(SESSION_COOKIE)?.value;
+  const token = readSessionCookie(store);
   if (token) {
     const db = await getDb();
     await db.delete(sessions).where(eq(sessions.id, sha256(token)));
   }
   store.delete(SESSION_COOKIE);
+  if (SESSION_COOKIE !== SESSION_COOKIE_BASE) store.delete(SESSION_COOKIE_BASE);
 }
 
 export async function getSession(): Promise<SessionContext | null> {
   const store = await cookies();
-  const token = store.get(SESSION_COOKIE)?.value;
+  const token = readSessionCookie(store);
   if (!token) return null;
   const db = await getDb();
   const rows = await db
@@ -166,6 +181,8 @@ export function can(role: Role, action: string): boolean {
       return rank >= 3;
     case "manage_providers":
       return rank >= 3;
+    case "manage_pricing":
+      return rank >= 3;
     case "manage_members":
       return rank >= 3;
     case "approve":
@@ -211,6 +228,12 @@ export async function authenticateApiKey(request: Request): Promise<ApiKeyContex
   if (!token) throw new AuthError("Missing bearer token. Pass a TokenBurn project key.", "missing_key");
 
   const limit = await rateLimit(`key:${sha256(token)}`, 300, 60_000);
+  if (limit.backend === "unavailable") {
+    throw new AuthError(
+      "Rate limiting is temporarily unavailable, so authenticated requests are being rejected. Retry shortly.",
+      "rate_limit_unavailable",
+    );
+  }
   if (!limit.ok) throw new AuthError("Rate limit exceeded for this key (300 req/min)", "rate_limited");
 
   const db = await getDb();
@@ -266,6 +289,26 @@ export async function authenticateApiKey(request: Request): Promise<ApiKeyContex
     apiKeyName: key.name,
     rateLimit: { ok: limit.ok, remaining: limit.remaining, resetAt: limit.resetAt },
   };
+}
+
+/**
+ * Resolves the environment an event/request is attributed to. A key scoped to an
+ * environment can never be used to write other environments; unbound ("any") keys may
+ * name one explicitly and otherwise default to production.
+ */
+export function resolveEnvironment(ctx: Pick<ApiKeyContext, "environment">, requested?: string | null): string {
+  const wanted = requested?.trim() || null;
+  const bound = ctx.environment?.trim() || null;
+  if (bound) {
+    if (wanted && wanted.toLowerCase() !== bound.toLowerCase()) {
+      throw new AuthError(
+        `This API key is scoped to "${bound}" and cannot write to "${wanted}". Issue a key for that environment instead.`,
+        "environment_forbidden",
+      );
+    }
+    return bound;
+  }
+  return wanted || "production";
 }
 
 export async function getOrgRole(db: AppDb, orgId: string, userId: string): Promise<Role | null> {

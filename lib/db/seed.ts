@@ -36,9 +36,10 @@ import { addDays, dayKey, startOfDayUTC, startOfMonthUTC } from "@/lib/utils";
 import { evaluateGovernance } from "@/lib/governance";
 
 const DAYS = 55;
-const DEMO_PASSWORD = process.env.DEMO_PASSWORD ?? "tokenburn-demo";
-const DEMO_EMAIL = process.env.DEMO_EMAIL ?? "demo@tokenburn.dev";
-export const DEMO_API_KEY = "tb_live_8f4c2a91d7e5b3604e2c9a11";
+const DEMO_PASSWORD = process.env.DEMO_PASSWORD ?? "";
+const DEMO_EMAIL = process.env.DEMO_EMAIL?.trim() || "demo@tokenburn.dev";
+const DEMO_API_KEY = process.env.DEMO_API_KEY ?? "";
+import { assertDemoSeedAllowed } from "@/lib/demo";
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -102,7 +103,7 @@ const WORKLOADS: Workload[] = [
     project: "atlas",
     feature: "intent-classifier",
     description: "Cheap intent tags for routing support conversations.",
-    models: [["groq/llama-3.1-8b-instant", 100]],
+    models: [["groq/openai/gpt-oss-20b", 100]],
     baseDaily: 70,
     inputMean: 340,
     outputMean: 14,
@@ -139,7 +140,7 @@ const WORKLOADS: Workload[] = [
     project: "atlas",
     feature: "escalation-triage",
     description: "Triage escalations into queues with SLAs.",
-    models: [["gemini/gemini-2.5-flash", 100]],
+    models: [["gemini/gemini-3.5-flash-lite", 100]],
     baseDaily: 20,
     inputMean: 6_000,
     outputMean: 170,
@@ -277,6 +278,13 @@ function roundTo(value: number, step: number): number {
 }
 
 export async function seedDatabase(db: AppDb) {
+  assertDemoSeedAllowed();
+  if (!DEMO_PASSWORD || DEMO_PASSWORD.length < 12) {
+    throw new Error("DEMO_PASSWORD is not set. Run `npm run db:seed`, which generates a strong local password.");
+  }
+  if (!DEMO_API_KEY || !DEMO_API_KEY.startsWith("tb_")) {
+    throw new Error("DEMO_API_KEY is not set. Run `npm run db:seed`, which generates a local API key.");
+  }
   const existing = await db.select({ id: users.id }).from(users).limit(1);
   if (existing.length > 0) {
     console.log("[seed] database already seeded");
@@ -285,8 +293,12 @@ export async function seedDatabase(db: AppDb) {
 
   const now = new Date();
   console.log("[seed] inserting pricing catalog");
+  // getDb() backfills catalog rows on boot; this is a fresh demo database, so replace them with a
+  // deterministic history that includes superseded versions for re-costing demos.
+  await db.delete(modelPricing);
   const historyRows: Array<typeof modelPricing.$inferInsert> = [];
   for (const seed of PRICING_CATALOG) {
+    if (seed.retirement) continue;
     if (seed.model === "gpt-4o") {
       historyRows.push({
         ...catalogSeedToRow(seed, 1, addDays(now, -400)),
@@ -300,7 +312,7 @@ export async function seedDatabase(db: AppDb) {
       });
       historyRows.push(catalogSeedToRow(seed, 2, addDays(now, -90)));
     } else {
-      historyRows.push(catalogSeedToRow(seed, 1, addDays(now, -120)));
+      historyRows.push(catalogSeedToRow(seed, seed.version ?? 1, addDays(now, -120)));
     }
   }
   await db.insert(modelPricing).values(historyRows);
@@ -379,7 +391,7 @@ export async function seedDatabase(db: AppDb) {
       provider: "openai",
       status: "configured",
       label: "OpenAI usage + responses",
-      credentialsEnc: encryptSecret("sk-demo-openai-not-a-real-key"),
+      credentialsEnc: encryptSecret("placeholder-openai-not-a-real-credential"),
       keyLast4: "QR2A",
       lastSyncedAt: new Date(now.getTime() - 2 * 3_600_000),
     },
@@ -388,7 +400,7 @@ export async function seedDatabase(db: AppDb) {
       provider: "anthropic",
       status: "configured",
       label: "Anthropic messages",
-      credentialsEnc: encryptSecret("sk-ant-demo-not-a-real-key"),
+      credentialsEnc: encryptSecret("placeholder-anthropic-not-a-real-credential"),
       keyLast4: "8LKP",
       lastSyncedAt: new Date(now.getTime() - 3 * 3_600_000),
     },
@@ -397,7 +409,7 @@ export async function seedDatabase(db: AppDb) {
       provider: "gemini",
       status: "configured",
       label: "Gemini API",
-      credentialsEnc: encryptSecret("AIza-demo-not-a-real-key"),
+      credentialsEnc: encryptSecret("placeholder-gemini-not-a-real-credential"),
       keyLast4: "M4VZ",
       lastSyncedAt: new Date(now.getTime() - 5 * 3_600_000),
     },
@@ -406,7 +418,7 @@ export async function seedDatabase(db: AppDb) {
       provider: "groq",
       status: "configured",
       label: "Groq inference",
-      credentialsEnc: encryptSecret("gsk_demo_not_a_real_key"),
+      credentialsEnc: encryptSecret("placeholder-groq-not-a-real-credential"),
       keyLast4: "K91D",
       lastSyncedAt: new Date(now.getTime() - 90 * 60_000),
     },
@@ -414,8 +426,8 @@ export async function seedDatabase(db: AppDb) {
       orgId: org.id,
       provider: "mistral",
       status: "configured",
-      label: "Mistral chat (demo key, unverified)",
-      credentialsEnc: encryptSecret("demo-not-a-real-mistral-key0000"),
+      label: "Mistral chat (placeholder credential, unverified)",
+      credentialsEnc: encryptSecret("placeholder-mistral-not-a-real-credential"),
       keyLast4: "P7QN",
       lastSyncedAt: null,
     },
@@ -469,9 +481,9 @@ export async function seedDatabase(db: AppDb) {
       projectId: projectIds.get("atlas")!,
       environmentId: envIds.get("atlas:staging") ?? null,
       name: "Atlas · staging ingest",
-      prefix: "tb_live_stg",
+      prefix: "tb_seed_stg",
       lastFour: "7C3F",
-      hash: sha256("tb_live_staging_seed_key_do_not_use"),
+      hash: sha256("seed-placeholder-staging-key"),
       createdBy: "marcus@northwind.dev",
       lastUsedAt: new Date(now.getTime() - 26 * 3_600_000),
       requestCount: 1_204,
@@ -481,9 +493,9 @@ export async function seedDatabase(db: AppDb) {
       projectId: projectIds.get("orbit")!,
       environmentId: envIds.get("orbit:production") ?? null,
       name: "Orbit · production ingest",
-      prefix: "tb_live_orb",
+      prefix: "tb_seed_orb",
       lastFour: "P2X8",
-      hash: sha256("tb_live_orbit_seed_key_do_not_use"),
+      hash: sha256("seed-placeholder-orbit-key"),
       createdBy: DEMO_EMAIL,
       lastUsedAt: new Date(now.getTime() - 3 * 3_600_000),
       requestCount: 9_884,
@@ -787,9 +799,9 @@ export async function seedDatabase(db: AppDb) {
         name: "Atlas intents · cost first",
         strategy: "cost_optimized",
         mode: "automatic",
-        primaryModel: "groq/llama-3.1-8b-instant",
+        primaryModel: "groq/openai/gpt-oss-20b",
         fallbackModel: "openai/gpt-4.1-nano",
-        candidates: ["groq/llama-3.1-8b-instant", "openai/gpt-4.1-nano", "gemini/gemini-2.5-flash-lite"],
+        candidates: ["groq/openai/gpt-oss-20b", "openai/gpt-4.1-nano", "gemini/gemini-3.1-flash-lite"],
         maxLatencyMs: 1_800,
         status: "active",
         maxOutputTokens: 32,
@@ -808,7 +820,7 @@ export async function seedDatabase(db: AppDb) {
         mode: "automatic",
         primaryModel: "anthropic/claude-sonnet-4",
         fallbackModel: "openai/gpt-4.1",
-        candidates: ["anthropic/claude-sonnet-4", "gemini/gemini-2.5-pro", "openai/gpt-4.1"],
+        candidates: ["anthropic/claude-sonnet-4", "gemini/gemini-3.8-flash", "openai/gpt-4.1"],
         minQualityScore: 75,
         status: "active",
         maxOutputTokens: 4_096,
@@ -825,7 +837,7 @@ export async function seedDatabase(db: AppDb) {
         name: "Orbit SQL · cost first (staging)",
         strategy: "cost_optimized",
         primaryModel: "openai/gpt-4.1-mini",
-        fallbackModel: "gemini/gemini-2.5-flash",
+        fallbackModel: "gemini/gemini-3.5-flash-lite",
         status: "draft",
         maxOutputTokens: 2_048,
         cacheEnabled: true,
@@ -843,7 +855,7 @@ export async function seedDatabase(db: AppDb) {
       "Switch Orbit schema-summarizer (production) from Claude Sonnet 4 to Gemini 2.5 Pro, enable prompt caching, and cap output at 3,072 tokens. Estimated saving is based on the last 30 days of measured tokens.",
     payload: {
       policyId: schemaPolicy?.id,
-      primaryModel: "gemini/gemini-2.5-pro",
+      primaryModel: "gemini/gemini-3.8-flash",
       fallbackModel: "openai/gpt-4.1",
       strategy: "cost_optimized",
       maxOutputTokens: 3_072,
@@ -876,7 +888,7 @@ export async function seedDatabase(db: AppDb) {
         mode: "canary",
         status: "running",
         baselineModel: "anthropic/claude-sonnet-4",
-        candidateModel: "gemini/gemini-2.5-pro",
+        candidateModel: "gemini/gemini-3.8-flash",
         trafficPercent: 25,
         thresholds: { ...thresholds, minSamples: 4 },
         startedAt: addDays(now, -5),
@@ -907,7 +919,7 @@ export async function seedDatabase(db: AppDb) {
         projectId: atlasId,
         mode: "canary",
         status: "pending_approval",
-        baselineModel: "groq/llama-3.1-8b-instant",
+        baselineModel: "groq/openai/gpt-oss-20b",
         candidateModel: "openai/gpt-4.1-nano",
         trafficPercent: 10,
         thresholds: { ...thresholds, minSamples: 20 },
@@ -1096,8 +1108,8 @@ export async function seedDatabase(db: AppDb) {
         strategy: "cost_optimized",
         classifier: "classification",
         baselineKey: "openai/gpt-4.1-mini",
-        selectedKey: fallback ? "openai/gpt-4.1-nano" : "groq/llama-3.1-8b-instant",
-        fallbackFrom: fallback ? "groq/llama-3.1-8b-instant" : undefined,
+        selectedKey: fallback ? "openai/gpt-4.1-nano" : "groq/openai/gpt-oss-20b",
+        fallbackFrom: fallback ? "groq/openai/gpt-oss-20b" : undefined,
         errorCode: failed ? "rate_limit_exceeded" : undefined,
         daysAgo: d,
         slot: i,
@@ -1118,7 +1130,7 @@ export async function seedDatabase(db: AppDb) {
         strategy: "balanced",
         classifier: "summarization",
         baselineKey: "anthropic/claude-sonnet-4",
-        selectedKey: onCanary ? "gemini/gemini-2.5-pro" : "anthropic/claude-sonnet-4",
+        selectedKey: onCanary ? "gemini/gemini-3.8-flash" : "anthropic/claude-sonnet-4",
         rolloutId: d <= 5 ? canaryRollout.id : undefined,
         daysAgo: d,
         slot: i,
@@ -1218,7 +1230,7 @@ export async function seedDatabase(db: AppDb) {
         name: "Intent classifier sweep",
         status: "completed",
         baselineModel: "openai/gpt-4.1-mini",
-        candidateModels: ["groq/llama-3.1-8b-instant", "openai/gpt-4.1-nano"],
+        candidateModels: ["groq/openai/gpt-oss-20b", "openai/gpt-4.1-nano"],
         dataset: [
           {
             id: "intent",
@@ -1236,7 +1248,7 @@ export async function seedDatabase(db: AppDb) {
         summary: {
           models: [
             {
-              model: "groq/llama-3.1-8b-instant",
+              model: "groq/openai/gpt-oss-20b",
               cases: 2,
               successes: 2,
               failures: 0,
@@ -1349,7 +1361,7 @@ export async function seedDatabase(db: AppDb) {
       targetType: "routing_rollout",
       targetId: canaryRollout.id,
       summary: "Requested a 25% canary of Gemini 2.5 Pro on Orbit schema summaries.",
-      metadata: { baseline: "anthropic/claude-sonnet-4", candidate: "gemini/gemini-2.5-pro" },
+      metadata: { baseline: "anthropic/claude-sonnet-4", candidate: "gemini/gemini-3.8-flash" },
     },
     {
       orgId: org.id,
@@ -1496,7 +1508,7 @@ export async function seedDatabase(db: AppDb) {
   await db.insert(recommendations).values([
     {
       orgId: org.id,
-      fingerprint: `downgrade:${orbitId}:schema-summarizer:anthropic/claude-sonnet-4:gemini/gemini-2.5-pro`,
+      fingerprint: `downgrade:${orbitId}:schema-summarizer:anthropic/claude-sonnet-4:gemini/gemini-3.8-flash`,
       kind: "model_downgrade",
       scope: "feature",
       projectId: orbitId,

@@ -18,7 +18,9 @@ import {
 import { getDb } from "@/lib/db/client";
 import { requireSession } from "@/lib/auth";
 import { getCommandCenterData } from "@/lib/analytics";
+import { communityConfig } from "@/lib/community/config";
 import { PageHeader, SectionHeader, EmptyState, DataNote } from "@/components/page";
+import { FirstEventOnboarding } from "@/components/first-event-onboarding";
 import { Card, CardContent, CardTopBar } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -74,6 +76,7 @@ export default async function DashboardPage() {
     output: p.outputTokens,
   }));
   const modelMax = data.topModels[0]?.costUsd ?? 1;
+  const community = communityConfig();
 
   return (
     <div className="space-y-6">
@@ -98,6 +101,10 @@ export default async function DashboardPage() {
           </Link>
         </Button>
       </PageHeader>
+
+      {data.mtd.requests === 0 && !data.lastEventAt ? (
+        <FirstEventOnboarding baseUrl={community.baseUrl} mockEnabled={community.mockProviderEnabled} />
+      ) : null}
 
       {overBudget.length ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent-rose/30 bg-accent-rose/[0.07] px-4 py-3">
@@ -624,10 +631,10 @@ export default async function DashboardPage() {
       <DataNote>
         <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-ink-faint">Data provenance</span>
         <span>
-          All figures are computed server-side from normalized usage events. Seeded events are marked{" "}
-          <span className="font-mono text-[10px] text-ink-muted">is_synthetic = true</span> and shown with the Synthetic
-          badge in the sidebar. Verified savings come only from gateway requests whose usage was provider-reported;
-          projected savings are the baseline-minus-selected estimate captured at routing time.
+          All figures are computed server-side from normalized usage events. Seeded events and local mock-provider
+          completions are marked <span className="font-mono text-[10px] text-ink-muted">is_synthetic = true</span> and
+          shown with the Synthetic badge in the sidebar. Verified savings come only from gateway requests whose usage
+          was provider-reported; projected savings are the baseline-minus-selected estimate captured at routing time.
         </span>
       </DataNote>
 

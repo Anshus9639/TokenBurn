@@ -3,10 +3,12 @@ import { getDb } from "@/lib/db/client";
 import { requireSession } from "@/lib/auth";
 import { alerts, approvalRequests } from "@/lib/db/schema";
 import { AppShell } from "@/components/app-shell";
+import { communityConfig } from "@/lib/community/config";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await requireSession();
   const db = await getDb();
+  const config = communityConfig();
 
   const [alertRows, approvalRows] = await Promise.all([
     db
@@ -22,6 +24,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <AppShell
       user={{ name: session.user.name, email: session.user.email, role: session.role }}
+      edition={config.edition}
+      tenancy={config.tenancy}
       org={{
         id: session.org.id,
         name: session.org.name,

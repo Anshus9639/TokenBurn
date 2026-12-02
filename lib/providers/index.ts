@@ -7,6 +7,7 @@ import {
   type ProviderId,
   type RawUsagePayload,
 } from "./types";
+import { mockAdapter } from "./mock";
 
 function stripDateSuffix(model: string): string {
   return model
@@ -133,7 +134,7 @@ export const geminiAdapter: ProviderAdapter = {
       provenance: "provider_reported",
     };
   },
-  supportedModels: ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite"],
+  supportedModels: ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
   notes: "Uses usageMetadata; cachedContentTokenCount is a subset of promptTokenCount and is billed at the cached input rate.",
 };
 
@@ -161,7 +162,7 @@ export const groqAdapter: ProviderAdapter = {
       provenance: "provider_reported",
     };
   },
-  supportedModels: ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
+  supportedModels: ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
   notes: "OpenAI-compatible usage payload. Cached-token details are read when Groq reports them.",
 };
 
@@ -200,6 +201,7 @@ export const ADAPTERS: Record<ProviderId, ProviderAdapter> = {
   gemini: geminiAdapter,
   groq: groqAdapter,
   mistral: mistralAdapter,
+  mock: mockAdapter,
 };
 
 export function getAdapter(provider: string): ProviderAdapter | null {

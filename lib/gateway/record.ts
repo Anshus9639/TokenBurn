@@ -133,8 +133,12 @@ export async function finalizeGatewayRecord(
   },
 ): Promise<GatewayRecordSummary> {
   const providerUsage = args.completion?.usage ?? null;
-  const usageSource: "provider_reported" | "estimated" =
-    providerUsage ? "provider_reported" : "estimated";
+  const usageSource: "provider_reported" | "estimated" | "synthetic" =
+    args.provider === "mock" || providerUsage?.provenance === "synthetic"
+      ? "synthetic"
+      : providerUsage
+        ? "provider_reported"
+        : "estimated";
   const usage: SavingsUsage = providerUsage
     ? {
         inputTokens: providerUsage.inputTokens,

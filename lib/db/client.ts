@@ -30,7 +30,10 @@ const cache: GlobalCache = (globalForDb.__tokenburnDb ??= {});
 const MIGRATIONS_DIR = path.join(process.cwd(), "drizzle");
 
 async function createDb(): Promise<AppDb> {
-  const databaseUrl = process.env.DATABASE_URL;
+  const databaseUrl = process.env.DATABASE_URL?.trim();
+  if (!databaseUrl && process.env.NODE_ENV === "production") {
+    throw new Error("DATABASE_URL is required in production; refusing to fall back to embedded PGlite.");
+  }
   let db: AppDb;
   let raw: RawExecutor;
 
@@ -64,43 +67,9 @@ async function createDb(): Promise<AppDb> {
   }
 
   cache.raw = raw;
-  await bootstrapSeed(db, raw);
+  // Demo data is never created implicitly. Run `npm run db:seed` to load it in development.
   await ensureCatalogRows(db);
   return db;
-}
-
-async function bootstrapSeed(db: AppDb, raw: RawExecutor) {
-  if (process.env.TOKENBURN_SKIP_AUTOSEED === "1") return;
-  try {
-    const rows = await db.select({ id: schema.users.id }).from(schema.users).limit(1);
-    if (rows.length > 0) return;
-
-    const lock = await db
-      .insert(schema.appMeta)
-      .values({ key: "seed_owner", value: String(Date.now()) })
-      .onConflictDoNothing()
-      .returning({ key: schema.appMeta.key });
-
-    if (lock.length === 0) {
-      for (let i = 0; i < 120; i++) {
-        const seeded = await raw<{ value: string }>(
-          `select value from app_meta where key = 'seeded' limit 1`,
-        );
-        if (seeded.rows.length > 0) return;
-        await new Promise((r) => setTimeout(r, 500));
-      }
-      return;
-    }
-
-    const { seedDatabase } = await import("./seed");
-    await seedDatabase(db);
-    await db
-      .insert(schema.appMeta)
-      .values({ key: "seeded", value: new Date().toISOString() })
-      .onConflictDoUpdate({ target: schema.appMeta.key, set: { value: new Date().toISOString() } });
-  } catch (error) {
-    console.error("[tokenburn] bootstrap seed failed", error);
-  }
 }
 
 export function getDb(): Promise<AppDb> {

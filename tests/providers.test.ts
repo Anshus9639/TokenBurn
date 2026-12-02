@@ -145,19 +145,19 @@ describe("provider error handling", () => {
   });
 
   it("never echoes the API key in a runtime error", async () => {
-    const { impl } = mockFetch(() => json({ error: { message: "Incorrect API key provided: sk-live-abcdefghijklmnop" } }, 401));
+    const { impl } = mockFetch(() => json({ error: { message: "Incorrect API key provided: sk-not-a-real-live-abcdefghijklmnop" } }, 401));
     await assert.rejects(
       chatWithProvider({
         provider: "openai",
         model: "gpt-4.1",
-        apiKey: "sk-live-abcdefghijklmnop",
+        apiKey: "sk-not-a-real-live-abcdefghijklmnop",
         messages: [{ role: "user", content: "hi" }],
         fetchImpl: impl,
         sleep: async () => {},
       }),
       (error: ProviderRuntimeError) => {
         assert.equal(error.info.code, "invalid_credentials");
-        assert.equal(error.message.includes("sk-live-abcdefghijklmnop"), false);
+        assert.equal(error.message.includes("sk-not-a-real-live-abcdefghijklmnop"), false);
         return true;
       },
     );
@@ -254,7 +254,7 @@ describe("provider runtime", () => {
       chatWithProvider({
         provider: "mistral",
         model: "mistral-small-latest",
-        apiKey: "sk-mistral-secret-123456",
+        apiKey: "sk-test-mistral-secret-123456",
         messages: [{ role: "user", content: "hi" }],
         maxAttempts: 2,
         fetchImpl: impl,

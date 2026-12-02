@@ -110,12 +110,16 @@ function SidebarContent({
   org,
   user,
   memberships,
+  edition,
+  tenancy,
   alertCount,
   onNavigate,
 }: {
   org: ShellOrg;
   user: ShellUser;
   memberships: OrgRef[];
+  edition: string;
+  tenancy: "single" | "multi";
   alertCount: number;
   onNavigate?: () => void;
 }) {
@@ -133,46 +137,65 @@ function SidebarContent({
       </div>
 
       <div className="border-b border-hairline-faint px-3 py-3">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button className="flex w-full items-center gap-2.5 rounded-md border border-transparent px-2 py-1.5 text-left transition-colors hover:border-hairline hover:bg-white/[0.03]">
-              <div className="flex size-7 items-center justify-center rounded-[6px] border border-hairline-strong bg-gradient-to-b from-[#262626] to-[#161616] font-mono text-[10px] text-[#D4D4D8]">
-                {initials(org.name)}
+        {tenancy === "single" ? (
+          <Link
+            href="/settings"
+            onClick={onNavigate}
+            className="flex w-full items-center gap-2.5 rounded-md border border-transparent px-2 py-1.5 text-left transition-colors hover:border-hairline hover:bg-white/[0.03]"
+          >
+            <div className="flex size-7 items-center justify-center rounded-[6px] border border-hairline-strong bg-gradient-to-b from-[#262626] to-[#161616] font-mono text-[10px] text-[#D4D4D8]">
+              {initials(org.name)}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[12px] font-medium text-ink">{org.name}</div>
+              <div className="truncate font-mono text-[9px] uppercase tracking-[0.12em] text-ink-faint">
+                {edition} · {user.role}
               </div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-[12px] font-medium text-ink">{org.name}</div>
-                <div className="truncate font-mono text-[9px] uppercase tracking-[0.12em] text-ink-faint">
-                  {org.plan} plan · {user.role}
+            </div>
+            <Settings2 className="size-3.5 text-ink-faint" />
+          </Link>
+        ) : (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button className="flex w-full items-center gap-2.5 rounded-md border border-transparent px-2 py-1.5 text-left transition-colors hover:border-hairline hover:bg-white/[0.03]">
+                <div className="flex size-7 items-center justify-center rounded-[6px] border border-hairline-strong bg-gradient-to-b from-[#262626] to-[#161616] font-mono text-[10px] text-[#D4D4D8]">
+                  {initials(org.name)}
                 </div>
-              </div>
-              <ChevronDown className="size-3.5 text-ink-faint" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-[218px]">
-            <DropdownMenuLabel>Organizations</DropdownMenuLabel>
-            {memberships.map((m) => (
-              <DropdownMenuItem key={m.slug} asChild>
-                <form action={switchOrgAction}>
-                  <input type="hidden" name="orgId" value={m.id} />
-                  <input type="hidden" name="returnTo" value="/dashboard" />
-                  <button type="submit" className="flex w-full items-center gap-2 text-left">
-                    <span className="flex size-5 items-center justify-center rounded-[4px] border border-hairline bg-[#1B1B1B] font-mono text-[8px]">
-                      {initials(m.name)}
-                    </span>
-                    <span className="flex-1 truncate">{m.name}</span>
-                    {m.id === org.id ? <span className="size-1.5 rounded-full bg-chrome" /> : null}
-                  </button>
-                </form>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[12px] font-medium text-ink">{org.name}</div>
+                  <div className="truncate font-mono text-[9px] uppercase tracking-[0.12em] text-ink-faint">
+                    {edition} · {user.role}
+                  </div>
+                </div>
+                <ChevronDown className="size-3.5 text-ink-faint" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-[218px]">
+              <DropdownMenuLabel>Organizations</DropdownMenuLabel>
+              {memberships.map((m) => (
+                <DropdownMenuItem key={m.slug} asChild>
+                  <form action={switchOrgAction}>
+                    <input type="hidden" name="orgId" value={m.id} />
+                    <input type="hidden" name="returnTo" value="/dashboard" />
+                    <button type="submit" className="flex w-full items-center gap-2 text-left">
+                      <span className="flex size-5 items-center justify-center rounded-[4px] border border-hairline bg-[#1B1B1B] font-mono text-[8px]">
+                        {initials(m.name)}
+                      </span>
+                      <span className="flex-1 truncate">{m.name}</span>
+                      {m.id === org.id ? <span className="size-1.5 rounded-full bg-chrome" /> : null}
+                    </button>
+                  </form>
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem asChild>
+                <Link href="/settings" onClick={onNavigate}>
+                  Organization settings
+                </Link>
               </DropdownMenuItem>
-            ))}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem asChild>
-              <Link href="/settings" onClick={onNavigate}>
-                Organization settings
-              </Link>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 py-4 scrollbar-none">
@@ -237,6 +260,8 @@ export function AppShell({
   user,
   org,
   memberships,
+  edition,
+  tenancy,
   alertCount,
   approvalCount,
 }: {
@@ -244,6 +269,8 @@ export function AppShell({
   user: ShellUser;
   org: ShellOrg;
   memberships: OrgRef[];
+  edition: string;
+  tenancy: "single" | "multi";
   alertCount: number;
   approvalCount: number;
 }) {
@@ -267,7 +294,14 @@ export function AppShell({
         Skip to content
       </a>
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] border-r border-hairline-faint bg-surface-sidebar lg:block">
-        <SidebarContent org={org} user={user} memberships={memberships} alertCount={alertCount} />
+        <SidebarContent
+          org={org}
+          user={user}
+          memberships={memberships}
+          edition={edition}
+          tenancy={tenancy}
+          alertCount={alertCount}
+        />
       </aside>
 
       <DialogPrimitive.Root open={mobileOpen} onOpenChange={setMobileOpen}>
@@ -288,6 +322,8 @@ export function AppShell({
               org={org}
               user={user}
               memberships={memberships}
+              edition={edition}
+              tenancy={tenancy}
               alertCount={alertCount}
               onNavigate={() => setMobileOpen(false)}
             />
@@ -386,7 +422,7 @@ export function AppShell({
         </main>
 
         <footer className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3 border-t border-hairline-faint px-4 py-5 text-[10px] text-ink-faint sm:px-6 lg:px-8">
-          <span className="font-mono uppercase tracking-[0.12em]">TokenBurn · {org.slug}</span>
+          <span className="font-mono uppercase tracking-[0.12em]">TokenBurn · {org.slug} · {edition}</span>
           <span className="flex flex-wrap items-center gap-3">
             <span>{DATA_MODE[org.dataMode].footer}</span>
             <span className="hidden h-3 w-px bg-hairline sm:block" aria-hidden />

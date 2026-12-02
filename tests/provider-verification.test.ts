@@ -42,13 +42,13 @@ after(async () => {
 
 test("environment provider keys only fill gaps left by stored credentials", () => {
   process.env.OPENAI_API_KEY = "sk-env-openai-test-123456";
-  process.env.ANTHROPIC_API_KEY = "sk-ant-env-anthropic-123456";
+  process.env.ANTHROPIC_API_KEY = "sk-ant-not-a-real-env-anthropic-123456";
 
-  const stored = new Map<string, string>([["openai", "sk-stored-openai-123456"]]);
+  const stored = new Map<string, string>([["openai", "sk-not-a-real-stored-openai-123456"]]);
   withEnvProviderKeys(stored);
 
-  assert.equal(stored.get("openai"), "sk-stored-openai-123456", "stored credential must win");
-  assert.equal(stored.get("anthropic"), "sk-ant-env-anthropic-123456");
+  assert.equal(stored.get("openai"), "sk-not-a-real-stored-openai-123456", "stored credential must win");
+  assert.equal(stored.get("anthropic"), "sk-ant-not-a-real-env-anthropic-123456");
   assert.equal(stored.get("groq"), undefined);
   assert.equal(envProviderKey("openai"), "sk-env-openai-test-123456");
   assert.equal(envProviderKey("unknown"), null);

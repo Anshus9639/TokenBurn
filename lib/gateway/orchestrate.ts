@@ -7,6 +7,7 @@ import type { PricingRecord } from "@/lib/pricing-db";
 import { rateHeaders } from "@/lib/api-response";
 import { logEvent } from "@/lib/log";
 import { circuitFailure, circuitGate, circuitSuccess, isAvailabilityFailure } from "./circuit";
+import { MOCK_SYNTHETIC_NOTE } from "@/lib/providers/mock";
 import { costForEstimate } from "./estimate";
 import { loadGatewayContext, type GatewayContext } from "./context";
 import { computeCost } from "@/lib/pricing";
@@ -363,6 +364,7 @@ function gatewayHeaders(args: {
   if (args.provider && args.model) headers["x-tokenburn-model"] = `${args.provider}/${args.model}`;
   if (args.selection.policyId) headers["x-tokenburn-policy-id"] = args.selection.policyId;
   if (args.usageSource) headers["x-tokenburn-usage-source"] = args.usageSource;
+  if (args.provider === "mock") headers["x-tokenburn-synthetic"] = "true";
   if (args.summary?.costUsd !== null && args.summary?.costUsd !== undefined) {
     headers["x-tokenburn-cost-usd"] = args.summary.costUsd.toFixed(6);
   }
@@ -403,6 +405,10 @@ function tokenburnMeta(args: {
     usageSource: args.summary?.usageSource ?? null,
     realizedSavingsUsd: args.summary?.realizedSavingsUsd ?? null,
     fallbackUsed: args.fallbackUsed,
+    synthetic: args.provider === "mock" || args.summary?.usageSource === "synthetic",
+    ...(args.provider === "mock"
+      ? { mock: { provider: "mock", synthetic: true, note: MOCK_SYNTHETIC_NOTE } }
+      : {}),
   };
 }
 

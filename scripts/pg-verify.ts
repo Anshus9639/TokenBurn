@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { randomBytes, randomUUID, createHash } from "node:crypto";
 import postgres from "postgres";
 import { redactUrl, startEmbeddedPostgres } from "./pg-embed";
 
@@ -18,7 +19,6 @@ import { redactUrl, startEmbeddedPostgres } from "./pg-embed";
  */
 
 const APP_PORT = 3107;
-const DEMO_KEY = "tb_live_8f4c2a91d7e5b3604e2c9a11";
 const ROOT = process.cwd();
 const VERIFY_DIR = path.join(ROOT, ".data", "pg-verify");
 const BACKUP_DIR = path.join(ROOT, ".data", "pg-verify-backup");
@@ -56,6 +56,42 @@ function summarize(step: string, detail: Record<string, unknown>) {
   console.log(JSON.stringify({ step, ...detail }));
 }
 
+/**
+ * Issues a throwaway API key directly against the copied database instead of relying on a
+ * credential committed to the repository. The plaintext exists only in this process.
+ */
+async function createVerificationKey(databaseUrl: string): Promise<string> {
+  const plaintext = `tb_verify_${randomBytes(24).toString("hex")}`;
+  const sql = postgres(databaseUrl, { max: 1, prepare: false });
+  try {
+    const [target] = await sql.unsafe<Array<{ org_id: string; project_id: string; environment_id: string | null }>>(
+      `select p.org_id, p.id as project_id, e.id as environment_id
+         from projects p
+         left join environments e on e.project_id = p.id and e.name = 'production'
+        order by p.created_at
+        limit 1`,
+    );
+    if (!target) throw new Error("pg-verify: copied database has no project to attach a key to");
+    await sql.unsafe(
+      `insert into api_keys (id, org_id, project_id, environment_id, name, prefix, last_four, hash)
+       values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [
+        randomUUID(),
+        target.org_id,
+        target.project_id,
+        target.environment_id,
+        "pg-verification ephemeral key",
+        "tb_verify_",
+        plaintext.slice(-4),
+        createHash("sha256").update(plaintext).digest("hex"),
+      ],
+    );
+    return plaintext;
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+}
+
 async function main() {
   fs.rmSync(VERIFY_DIR, { recursive: true, force: true });
   const started = await startEmbeddedPostgres({ dataDir: VERIFY_DIR });
@@ -65,6 +101,11 @@ async function main() {
     DATABASE_URL: databaseUrl,
     RUN_MIGRATIONS_ON_BOOT: "true",
   };
+  // A production boot refuses demo configuration. `.env.local` is loaded by `next start`
+  // unless the key already exists, so blank the demo keys (empty means "not set").
+  for (const key of ["TOKENBURN_DEMO_SEED", "DEMO_EMAIL", "DEMO_PASSWORD", "DEMO_API_KEY"]) {
+    childEnv[key] = "";
+  }
   delete childEnv.PGLITE_DATA_DIR;
   delete childEnv.TOKENBURN_SKIP_AUTOSEED;
 
@@ -73,6 +114,8 @@ async function main() {
 
   try {
     await run(process.execPath, ["--import", "tsx", "scripts/migrate-pglite-to-postgres.ts"], childEnv, "copying PGlite data");
+    const verificationKey = await createVerificationKey(databaseUrl);
+    summarize("api_key.created", { prefix: "tb_verify_" });
 
     await run("npm", ["test"], childEnv, "running the full test suite against PostgreSQL", true);
 
@@ -122,25 +165,25 @@ async function main() {
       };
       const ingest = await fetch(`http://localhost:${APP_PORT}/api/v1/events`, {
         method: "POST",
-        headers: { authorization: `Bearer ${DEMO_KEY}`, "content-type": "application/json" },
+        headers: { authorization: `Bearer ${verificationKey}`, "content-type": "application/json" },
         body: JSON.stringify(eventBody),
       });
       const ingestJson = await ingest.json();
       const replay = await fetch(`http://localhost:${APP_PORT}/api/v1/events`, {
         method: "POST",
-        headers: { authorization: `Bearer ${DEMO_KEY}`, "content-type": "application/json" },
+        headers: { authorization: `Bearer ${verificationKey}`, "content-type": "application/json" },
         body: JSON.stringify(eventBody),
       });
       const replayJson = await replay.json();
 
       const usage = await fetch(`http://localhost:${APP_PORT}/api/v1/usage`, {
-        headers: { authorization: `Bearer ${DEMO_KEY}` },
+        headers: { authorization: `Bearer ${verificationKey}` },
       });
       const usageJson = await usage.json();
 
       const recommendation = await fetch(`http://localhost:${APP_PORT}/api/v1/chat/completions`, {
         method: "POST",
-        headers: { authorization: `Bearer ${DEMO_KEY}`, "content-type": "application/json" },
+        headers: { authorization: `Bearer ${verificationKey}`, "content-type": "application/json" },
         body: JSON.stringify({ model: "recommend", messages: [{ role: "user", content: "Summarize a changelog" }] }),
       });
 

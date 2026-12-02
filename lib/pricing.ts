@@ -105,9 +105,31 @@ export type CatalogSeed = {
   qualityScore: number;
   typicalLatencyMs: number;
   notes?: string;
+  /** Catalog version. Bump when a sourced rate changes so the previous version is superseded, not overwritten. */
+  version?: number;
+  /** Optional catalog source label. Defaults to provider-page or seed-estimate. */
+  source?: string;
+  /** True only when the rates below were read on a provider pricing page; sourceUrl then points at it. */
+  verified?: boolean;
+  sourceUrl?: string;
+  verifiedAt?: string;
+  effectiveFrom?: string;
+  /** When set, any published rows for this provider/model are retired at this instant and no new row is inserted. */
+  retirement?: string;
+  /** Quality and latency are editorial routing metadata, never provider billing data. */
+  qualityIsEstimate?: boolean;
 };
 
-/** List prices per 1M tokens. Verify against provider pricing pages before production use. */
+export const PRICING_VERIFIED_AT = "2026-12-01T00:00:00.000Z";
+export const GEMINI_PRICING_URL = "https://aistudio.google.com/docs/pricing";
+export const GROQ_PRICING_URL = "https://console.groq.com/docs/models";
+
+/**
+ * List prices per 1M tokens. Rows marked `verified` were read from the provider pricing page at
+ * `PRICING_VERIFIED_AT`; everything else is an unverified estimate and must not be presented as a
+ * financial source of truth. Bumping `version` publishes the new rate from `effectiveFrom` and
+ * leaves earlier versions intact for historical re-costing.
+ */
 export const PRICING_CATALOG: CatalogSeed[] = [
   {
     provider: "openai",
@@ -279,18 +301,94 @@ export const PRICING_CATALOG: CatalogSeed[] = [
   },
   {
     provider: "gemini",
+    model: "gemini-3.8-flash",
+    displayName: "Gemini 3.8 Flash",
+    family: "Gemini 3",
+    category: "frontier",
+    inputPerM: 0.75,
+    cachedInputPerM: 0.075,
+    outputPerM: 3.75,
+    cacheWritePerM: null,
+    contextWindow: 1_048_576,
+    maxOutput: 65_536,
+    qualityScore: 89,
+    typicalLatencyMs: 900,
+    version: 1,
+    verified: true,
+    sourceUrl: GEMINI_PRICING_URL,
+    verifiedAt: PRICING_VERIFIED_AT,
+    effectiveFrom: PRICING_VERIFIED_AT,
+    qualityIsEstimate: true,
+    notes:
+      "Verified 2026-12-01: $0.75 input / $3.75 output / $0.075 cached per 1M (promotional through 2026-12-31). From 2027-01-01 the page lists $1.50 / $7.50 / $0.15 — publish a version with that effective date before then.",
+  },
+  {
+    provider: "gemini",
+    model: "gemini-3.5-flash-lite",
+    displayName: "Gemini 3.5 Flash-Lite",
+    family: "Gemini 3",
+    category: "mid",
+    inputPerM: 0.3,
+    cachedInputPerM: 0.03,
+    outputPerM: 2.5,
+    cacheWritePerM: null,
+    contextWindow: 1_048_576,
+    maxOutput: 65_536,
+    qualityScore: 74,
+    typicalLatencyMs: 520,
+    version: 1,
+    verified: true,
+    sourceUrl: GEMINI_PRICING_URL,
+    verifiedAt: PRICING_VERIFIED_AT,
+    effectiveFrom: PRICING_VERIFIED_AT,
+    qualityIsEstimate: true,
+    notes:
+      "Verified 2026-12-01: $0.30 input / $2.50 output / $0.03 cached per 1M for text, image, video and audio. Gemini 2.5 Flash requests now route here.",
+  },
+  {
+    provider: "gemini",
+    model: "gemini-3.1-flash-lite",
+    displayName: "Gemini 3.1 Flash-Lite",
+    family: "Gemini 3",
+    category: "economy",
+    inputPerM: 0.25,
+    cachedInputPerM: 0.025,
+    outputPerM: 1.5,
+    cacheWritePerM: null,
+    contextWindow: 1_048_576,
+    maxOutput: 65_536,
+    qualityScore: 68,
+    typicalLatencyMs: 450,
+    version: 1,
+    verified: true,
+    sourceUrl: GEMINI_PRICING_URL,
+    verifiedAt: PRICING_VERIFIED_AT,
+    effectiveFrom: PRICING_VERIFIED_AT,
+    qualityIsEstimate: true,
+    notes:
+      "Verified 2026-12-01: $0.25 input / $1.50 output / $0.025 cached per 1M for text, image and video. Audio input is $0.50 and audio caching $0.05; those variants are not modeled separately.",
+  },
+  {
+    provider: "gemini",
     model: "gemini-2.5-pro",
     displayName: "Gemini 2.5 Pro",
     family: "Gemini 2.5",
     category: "frontier",
     inputPerM: 1.25,
-    cachedInputPerM: 0.31,
+    cachedInputPerM: 0.125,
     outputPerM: 10.0,
     cacheWritePerM: null,
     contextWindow: 1_048_576,
     maxOutput: 65_536,
     qualityScore: 91,
     typicalLatencyMs: 2100,
+    version: 2,
+    verified: true,
+    sourceUrl: GEMINI_PRICING_URL,
+    verifiedAt: PRICING_VERIFIED_AT,
+    effectiveFrom: PRICING_VERIFIED_AT,
+    notes:
+      "Verified 2026-12-01: $1.25 input / $10 output / $0.125 cached per 1M for prompts up to 200k tokens; prompts above 200k are billed higher and are not modeled separately. Deprecated 2026-12-01: Google routes requests to gemini-3.8-flash and bills at its rates. Version 1 cached rate was an unverified estimate; kept for historical re-costing only.",
   },
   {
     provider: "gemini",
@@ -299,13 +397,20 @@ export const PRICING_CATALOG: CatalogSeed[] = [
     family: "Gemini 2.5",
     category: "mid",
     inputPerM: 0.3,
-    cachedInputPerM: 0.075,
+    cachedInputPerM: 0.03,
     outputPerM: 2.5,
     cacheWritePerM: null,
     contextWindow: 1_048_576,
     maxOutput: 65_536,
     qualityScore: 78,
     typicalLatencyMs: 640,
+    version: 2,
+    verified: true,
+    sourceUrl: GEMINI_PRICING_URL,
+    verifiedAt: PRICING_VERIFIED_AT,
+    effectiveFrom: PRICING_VERIFIED_AT,
+    notes:
+      "Verified 2026-12-01: $0.30 input / $2.50 output / $0.03 cached per 1M for text, image and video; audio input is $1.00 and is not modeled separately. Deprecated 2026-12-01: Google routes requests to gemini-3.5-flash-lite and bills at its rates. Version 1 cached rate was an unverified estimate; kept for historical re-costing only.",
   },
   {
     provider: "gemini",
@@ -314,13 +419,89 @@ export const PRICING_CATALOG: CatalogSeed[] = [
     family: "Gemini 2.5",
     category: "economy",
     inputPerM: 0.1,
-    cachedInputPerM: 0.025,
+    cachedInputPerM: 0.01,
     outputPerM: 0.4,
     cacheWritePerM: null,
     contextWindow: 1_048_576,
     maxOutput: 65_536,
     qualityScore: 60,
     typicalLatencyMs: 380,
+    version: 2,
+    verified: true,
+    sourceUrl: GEMINI_PRICING_URL,
+    verifiedAt: PRICING_VERIFIED_AT,
+    effectiveFrom: PRICING_VERIFIED_AT,
+    notes:
+      "Verified 2026-12-01: $0.10 input / $0.40 output / $0.01 cached per 1M for text, image and video; audio input is $0.30 and is not modeled separately. Version 1 cached rate was an unverified estimate; kept for historical re-costing only.",
+  },
+  {
+    provider: "groq",
+    model: "openai/gpt-oss-120b",
+    displayName: "GPT-OSS 120B",
+    family: "GPT-OSS",
+    category: "mid",
+    inputPerM: 0.33,
+    cachedInputPerM: 0.33,
+    outputPerM: 0.71,
+    cacheWritePerM: null,
+    contextWindow: 131_072,
+    maxOutput: 65_536,
+    qualityScore: 78,
+    typicalLatencyMs: 260,
+    version: 1,
+    verified: true,
+    sourceUrl: GROQ_PRICING_URL,
+    verifiedAt: PRICING_VERIFIED_AT,
+    effectiveFrom: PRICING_VERIFIED_AT,
+    qualityIsEstimate: true,
+    notes:
+      "Verified 2026-12-01: $0.33 input / $0.71 output per 1M on the production model list. Groq publishes no separate cached-input rate, so cache reads are billed at the input rate unless the provider reports a discount.",
+  },
+  {
+    provider: "groq",
+    model: "openai/gpt-oss-20b",
+    displayName: "GPT-OSS 20B",
+    family: "GPT-OSS",
+    category: "economy",
+    inputPerM: 0.17,
+    cachedInputPerM: 0.17,
+    outputPerM: 0.36,
+    cacheWritePerM: null,
+    contextWindow: 131_072,
+    maxOutput: 65_536,
+    qualityScore: 62,
+    typicalLatencyMs: 180,
+    version: 1,
+    verified: true,
+    sourceUrl: GROQ_PRICING_URL,
+    verifiedAt: PRICING_VERIFIED_AT,
+    effectiveFrom: PRICING_VERIFIED_AT,
+    qualityIsEstimate: true,
+    notes:
+      "Verified 2026-12-01: $0.17 input / $0.36 output per 1M on the production model list. No separate cached-input rate is published.",
+  },
+  {
+    provider: "groq",
+    model: "qwen/qwen3.8-27b",
+    displayName: "Qwen3.8 27B",
+    family: "Qwen",
+    category: "mid",
+    inputPerM: 0.8,
+    cachedInputPerM: 0.8,
+    outputPerM: 4.0,
+    cacheWritePerM: null,
+    contextWindow: 131_072,
+    maxOutput: 16_384,
+    qualityScore: 72,
+    typicalLatencyMs: 320,
+    version: 1,
+    verified: true,
+    sourceUrl: GROQ_PRICING_URL,
+    verifiedAt: PRICING_VERIFIED_AT,
+    effectiveFrom: PRICING_VERIFIED_AT,
+    qualityIsEstimate: true,
+    notes:
+      "Verified 2026-12-01: $0.80 input / $4.00 output per 1M. Groq lists this as a preview model for evaluation only; it may be discontinued at short notice.",
   },
   {
     provider: "groq",
@@ -336,6 +517,9 @@ export const PRICING_CATALOG: CatalogSeed[] = [
     maxOutput: 32_768,
     qualityScore: 71,
     typicalLatencyMs: 280,
+    retirement: PRICING_VERIFIED_AT,
+    notes:
+      "Groq now lists this model as Enterprise / Contact Sales with no public list price (checked 2026-12-01). Retired from the catalog; earlier versions stay queryable for historical re-costing.",
   },
   {
     provider: "groq",
@@ -351,6 +535,9 @@ export const PRICING_CATALOG: CatalogSeed[] = [
     maxOutput: 8_192,
     qualityScore: 52,
     typicalLatencyMs: 180,
+    retirement: PRICING_VERIFIED_AT,
+    notes:
+      "Groq now lists this model as Enterprise / Contact Sales with no public list price (checked 2026-12-01). Retired from the catalog; earlier versions stay queryable for historical re-costing.",
   },
   {
     provider: "mistral",

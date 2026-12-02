@@ -3,20 +3,14 @@
 import { redirect } from "next/navigation";
 import { asc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
-import {
-  environments,
-  memberships,
-  organizations,
-  projects,
-  users,
-  budgets,
-  auditLogs,
-  type OrgSettings,
-} from "@/lib/db/schema";
-import { hashPassword, verifyPassword } from "@/lib/crypto";
+import { auditLogs, memberships, users } from "@/lib/db/schema";
+import { verifyPassword } from "@/lib/crypto";
 import { rateLimit } from "@/lib/cache";
 import { clientMeta, createSession, destroySession, switchOrg } from "@/lib/auth";
-import { slugify } from "@/lib/utils";
+import { OnboardingError, provisionAccount, type OnboardingResult } from "@/lib/onboarding";
+import { communityConfig } from "@/lib/community/config";
+import { setupStatus } from "@/lib/setup";
+import { logEvent } from "@/lib/log";
 import type { ActionState } from "./types";
 
 export async function loginAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -26,10 +20,16 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
 
   const meta = await clientMeta();
   const limit = await rateLimit(`login:${meta.ip}:${email}`, 10, 5 * 60_000);
+  if (limit.backend === "unavailable") {
+    return { error: "Sign-in is temporarily unavailable because rate limiting is offline. Try again shortly." };
+  }
   if (!limit.ok) return { error: "Too many sign-in attempts. Try again in a few minutes." };
   // Second bucket keyed on the account only, so rotating a spoofed forwarding header
   // cannot reset the per-IP window.
   const accountLimit = await rateLimit(`login-account:${email}`, 20, 15 * 60_000);
+  if (accountLimit.backend === "unavailable") {
+    return { error: "Sign-in is temporarily unavailable because rate limiting is offline. Try again shortly." };
+  }
   if (!accountLimit.ok) return { error: "Too many sign-in attempts for this account. Try again later." };
 
   const db = await getDb();
@@ -68,6 +68,16 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
 }
 
 export async function signupAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  if (!communityConfig().signupEnabled) {
+    return {
+      error:
+        "Public sign-up is disabled on this deployment. Complete first-run setup or ask an administrator to add you.",
+    };
+  }
+
+  const status = await setupStatus();
+  if (status.required) redirect("/setup");
+
   const name = String(formData.get("name") ?? "").trim();
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const password = String(formData.get("password") ?? "");
@@ -80,6 +90,9 @@ export async function signupAction(_prev: ActionState, formData: FormData): Prom
 
   const meta = await clientMeta();
   const limit = await rateLimit(`signup:${meta.ip}`, 5, 60 * 60_000);
+  if (limit.backend === "unavailable") {
+    return { error: "Sign-up is temporarily unavailable because rate limiting is offline. Try again shortly." };
+  }
   if (!limit.ok) return { error: "Too many sign-up attempts from this address." };
 
   const db = await getDb();
@@ -90,76 +103,26 @@ export async function signupAction(_prev: ActionState, formData: FormData): Prom
     .limit(1);
   if (existing.length) return { error: "An account with that email already exists." };
 
-  let slug = slugify(orgName) || "workspace";
-  let suffix = 1;
-  while (
-    (await db.select({ id: organizations.id }).from(organizations).where(eq(organizations.slug, slug)).limit(1)).length
-  ) {
-    slug = `${slugify(orgName) || "workspace"}-${++suffix}`;
-  }
-
-  const settings: OrgSettings = {
-    timezone: "UTC",
-    dataMode: "live",
-    allowedModels: [],
-    blockedModels: [],
-    requireApprovalForRouting: true,
-    hardLimitsEnabled: false,
-    fallbackModel: "openai/gpt-4.1-mini",
-  };
-
-  const [org] = await db
-    .insert(organizations)
-    .values({ name: orgName, slug, plan: "starter", settings })
-    .returning({ id: organizations.id });
-  if (!org) return { error: "Could not create the organization. Try again." };
-
-  const [user] = await db
-    .insert(users)
-    .values({ email, name, passwordHash: hashPassword(password), lastLoginAt: new Date() })
-    .returning({ id: users.id });
-  if (!user) return { error: "Could not create the account. Try again." };
-
-  await db.insert(memberships).values({ orgId: org.id, userId: user.id, role: "owner" });
-
-  const [starter] = await db
-    .insert(projects)
-    .values({
-      orgId: org.id,
-      name: "First Project",
-      slug: "first-project",
-      description: "Created automatically. Rename it or add another project.",
-    })
-    .returning({ id: projects.id });
-  if (starter) {
-    await db.insert(environments).values([
-      { orgId: org.id, projectId: starter.id, name: "production", slug: "production" },
-      { orgId: org.id, projectId: starter.id, name: "development", slug: "development" },
-    ]);
-    await db.insert(budgets).values({
-      orgId: org.id,
-      name: "Organization monthly budget",
-      scope: "organization",
-      period: "monthly",
-      limitUsd: "100.00",
-      thresholds: [50, 75, 90, 100],
-      createdBy: email,
+  let account: OnboardingResult;
+  try {
+    account = await provisionAccount(db, {
+      name,
+      email,
+      password,
+      orgName,
+      ip: meta.ip,
+      userAgent: meta.userAgent,
     });
+  } catch (error) {
+    if (error instanceof OnboardingError) {
+      if (error.code === "email_taken") return { error: "An account with that email already exists." };
+      return { error: error.message };
+    }
+    logEvent("error", "onboarding.provision_failed", { error });
+    return { error: "Could not create the workspace. Nothing was saved; try again." };
   }
 
-  await db.insert(auditLogs).values({
-    orgId: org.id,
-    actorId: user.id,
-    actorEmail: email,
-    action: "org.created",
-    targetType: "organization",
-    targetId: org.id,
-    summary: `${name} created ${orgName}.`,
-    ip: meta.ip,
-    userAgent: meta.userAgent,
-  });
-
-  await createSession(user.id, org.id, meta.ip, meta.userAgent);
+  await createSession(account.userId, account.orgId, meta.ip, meta.userAgent);
   redirect("/dashboard");
 }
 
@@ -169,6 +132,9 @@ export async function logoutAction() {
 }
 
 export async function switchOrgAction(formData: FormData) {
+  if (communityConfig().singleTenant) {
+    redirect("/dashboard");
+  }
   const orgId = String(formData.get("orgId") ?? "");
   const returnTo = String(formData.get("returnTo") ?? "/dashboard");
   if (orgId) await switchOrg(orgId);

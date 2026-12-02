@@ -9,7 +9,14 @@ export function jsonError(status: number, code: string, message: string, details
 
 export function handleApiError(error: unknown) {
   if (error instanceof AuthError) {
-    const status = error.code === "forbidden" ? 403 : error.code === "rate_limited" ? 429 : 401;
+    const status =
+      error.code === "forbidden" || error.code === "environment_forbidden"
+        ? 403
+        : error.code === "rate_limited"
+          ? 429
+          : error.code === "rate_limit_unavailable"
+            ? 503
+            : 401;
     return jsonError(status, error.code, error.message);
   }
   if (error instanceof IngestionError) {

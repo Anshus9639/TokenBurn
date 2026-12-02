@@ -7,7 +7,10 @@ import { resolveCatalogModel, selectModel } from "@/lib/gateway/selection";
 import { computeRealizedSavings, estimatedSavings } from "@/lib/gateway/savings";
 import type { CatalogModel, GatewayChatRequest, SelectionContext } from "@/lib/gateway/types";
 
-const catalog: CatalogModel[] = PRICING_CATALOG.map((seed) => ({ ...seed, version: 1 }));
+const catalog: CatalogModel[] = PRICING_CATALOG.filter((seed) => !seed.retirement).map((seed) => ({
+  ...seed,
+  version: seed.version ?? 1,
+}));
 const ALL_PROVIDERS = ["openai", "anthropic", "gemini", "groq", "mistral"];
 
 function request(overrides: Partial<GatewayChatRequest> = {}): GatewayChatRequest {
@@ -102,7 +105,7 @@ test("automatic lowest-cost routing respects the task quality floor", () => {
     context(),
   );
   assert.equal(chat.error, null);
-  assert.equal(chat.selected?.key, "groq/llama-3.1-8b-instant");
+  assert.equal(chat.selected?.key, "mistral/mistral-small-latest");
 
   const reasoning = selectModel(
     request({
@@ -144,7 +147,7 @@ test("automatic lowest-latency routing prefers the fastest qualifying model", ()
     context(),
   );
   assert.equal(selection.error, null);
-  assert.equal(selection.selected?.key, "groq/llama-3.1-8b-instant");
+  assert.equal(selection.selected?.key, "groq/openai/gpt-oss-20b");
 });
 
 test("organization restrictions and provider availability are hard filters", () => {
@@ -160,7 +163,7 @@ test("organization restrictions and provider availability are hard filters", () 
     catalog,
     context({ availableProviders: ["groq"] }),
   );
-  assert.equal(onlyGroq.selected?.key, "groq/llama-3.3-70b-versatile");
+  assert.equal(onlyGroq.selected?.key, "groq/openai/gpt-oss-120b");
 
   const none = selectModel(
     request({ model: "auto" }),

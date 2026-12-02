@@ -423,6 +423,9 @@ export type UsageData = {
     avgLatency: number;
     p50Latency: number;
     p95Latency: number;
+    /** Events flagged synthetic in this range. Non-zero means totals include mock/fixture usage. */
+    syntheticRequests: number;
+    syntheticCostUsd: number;
   };
   costBreakdown: {
     inputUsd: number;
@@ -514,6 +517,8 @@ export async function getUsageData(db: AppDb, orgId: string, filters: UsageFilte
     avg_latency: string;
     p50_latency: string;
     p95_latency: string;
+    synthetic: string;
+    synthetic_cost: string;
   }>(
     `select coalesce(sum(ue.cost_usd), 0)::float8 as cost,
             count(*)::int as requests,
@@ -523,6 +528,8 @@ export async function getUsageData(db: AppDb, orgId: string, filters: UsageFilte
             coalesce(sum(ue.cache_write_tokens), 0)::int as cache_write_tokens,
             count(*) filter (where ue.status_code >= 400)::int as errors,
             coalesce(avg(ue.latency_ms), 0)::float8 as avg_latency,
+            count(*) filter (where ue.is_synthetic)::int as synthetic,
+            coalesce(sum(ue.cost_usd) filter (where ue.is_synthetic), 0)::float8 as synthetic_cost,
             coalesce(percentile_cont(0.5) within group (order by ue.latency_ms)
               filter (where ue.latency_ms > 0), 0)::float8 as p50_latency,
             coalesce(percentile_cont(0.95) within group (order by ue.latency_ms)
@@ -685,6 +692,8 @@ export async function getUsageData(db: AppDb, orgId: string, filters: UsageFilte
       avgLatency: num(t?.avg_latency),
       p50Latency: num(t?.p50_latency),
       p95Latency: num(t?.p95_latency),
+      syntheticRequests: num(t?.synthetic),
+      syntheticCostUsd: num(t?.synthetic_cost),
     },
     costBreakdown: {
       inputUsd: num(bd?.input_usd),

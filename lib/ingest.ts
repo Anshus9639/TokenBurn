@@ -2,35 +2,120 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { AppDb } from "@/lib/db/client";
 import { usageEvents, type CostBreakdown } from "@/lib/db/schema";
-import { resolvePricing } from "@/lib/pricing-db";
+import { resolvePricing, explainMissingPricing } from "@/lib/pricing-db";
 import { computeCost } from "@/lib/pricing";
 import { sha256 } from "@/lib/crypto";
 import { getAdapter } from "@/lib/providers";
-import type { ApiKeyContext } from "@/lib/auth";
+import { communityConfig } from "@/lib/community/config";
+import { resolveEnvironment, type ApiKeyContext } from "@/lib/auth";
 import { evaluateGovernance } from "@/lib/governance";
 
-export const eventInputSchema = z.object({
-  provider: z.enum(["openai", "anthropic", "gemini", "groq", "mistral"]),
-  usageSource: z.enum(["provider_reported", "estimated", "reconciled", "synthetic"]).default("provider_reported"),
-  model: z.string().trim().min(1).max(120),
-  environment: z.string().trim().max(40).optional(),
-  feature: z.string().trim().max(80).optional(),
-  inputTokens: z.coerce.number().int().min(0).max(50_000_000),
-  outputTokens: z.coerce.number().int().min(0).max(50_000_000).default(0),
-  cachedInputTokens: z.coerce.number().int().min(0).max(50_000_000).default(0),
-  cacheWriteTokens: z.coerce.number().int().min(0).max(50_000_000).default(0),
-  reasoningTokens: z.coerce.number().int().min(0).max(50_000_000).default(0),
-  latencyMs: z.coerce.number().int().min(0).max(3_600_000).default(0),
-  statusCode: z.coerce.number().int().min(100).max(599).default(200),
-  occurredAt: z.string().datetime({ offset: true }).optional(),
-  requestId: z.string().trim().max(200).optional(),
-  idempotencyKey: z.string().trim().max(200).optional(),
-  promptHash: z.string().trim().max(200).optional(),
-  promptText: z.string().max(200_000).optional(),
-  endpoint: z.string().trim().max(300).optional(),
-  tags: z.record(z.string(), z.string()).optional(),
-  metadata: z.record(z.string(), z.unknown()).optional(),
-});
+const MAX_TAGS = 32;
+const MAX_TAG_KEY = 64;
+const MAX_TAG_VALUE = 256;
+const MAX_METADATA_KEYS = 64;
+const MAX_METADATA_BYTES = 8 * 1024;
+const MAX_METADATA_DEPTH = 4;
+/** Keys TokenBurn writes itself; callers must not be able to spoof them. */
+const RESERVED_METADATA_KEYS = new Set(["promptChars"]);
+
+function jsonDepth(value: unknown, depth = 0): number {
+  if (depth > MAX_METADATA_DEPTH) return depth;
+  if (Array.isArray(value)) {
+    return value.reduce<number>((max, item) => Math.max(max, jsonDepth(item, depth + 1)), depth);
+  }
+  if (value && typeof value === "object") {
+    return Object.values(value as Record<string, unknown>).reduce<number>(
+      (max, item) => Math.max(max, jsonDepth(item, depth + 1)),
+      depth,
+    );
+  }
+  return depth;
+}
+
+export const eventInputSchema = z
+  .object({
+    provider: z.enum(["openai", "anthropic", "gemini", "groq", "mistral", "mock"]),
+    usageSource: z.enum(["provider_reported", "estimated", "reconciled", "synthetic"]).default("provider_reported"),
+    model: z.string().trim().min(1).max(120),
+    environment: z.string().trim().max(40).optional(),
+    feature: z.string().trim().max(80).optional(),
+    inputTokens: z.coerce.number().int().min(0).max(50_000_000),
+    outputTokens: z.coerce.number().int().min(0).max(50_000_000).default(0),
+    cachedInputTokens: z.coerce.number().int().min(0).max(50_000_000).default(0),
+    cacheWriteTokens: z.coerce.number().int().min(0).max(50_000_000).default(0),
+    reasoningTokens: z.coerce.number().int().min(0).max(50_000_000).default(0),
+    latencyMs: z.coerce.number().int().min(0).max(3_600_000).default(0),
+    statusCode: z.coerce.number().int().min(100).max(599).default(200),
+    occurredAt: z.string().datetime({ offset: true }).optional(),
+    requestId: z.string().trim().max(200).optional(),
+    idempotencyKey: z.string().trim().max(200).optional(),
+    promptHash: z.string().trim().max(200).optional(),
+    promptText: z.string().max(200_000).optional(),
+    endpoint: z.string().trim().max(300).optional(),
+    tags: z.record(z.string(), z.string()).optional(),
+    metadata: z.record(z.string(), z.unknown()).optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.tags) {
+      const entries = Object.entries(value.tags);
+      if (entries.length > MAX_TAGS) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["tags"],
+          message: `tags must contain at most ${MAX_TAGS} entries`,
+        });
+      }
+      for (const [key, tagValue] of entries) {
+        if (key.length > MAX_TAG_KEY || tagValue.length > MAX_TAG_VALUE) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["tags", key],
+            message: `tag keys must be at most ${MAX_TAG_KEY} characters and values at most ${MAX_TAG_VALUE}`,
+          });
+          break;
+        }
+      }
+    }
+
+    if (value.metadata) {
+      const keys = Object.keys(value.metadata);
+      if (keys.length > MAX_METADATA_KEYS) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["metadata"],
+          message: `metadata must contain at most ${MAX_METADATA_KEYS} keys`,
+        });
+      }
+      if (keys.some((key) => RESERVED_METADATA_KEYS.has(key))) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["metadata"],
+          message: `reserved metadata keys: ${[...RESERVED_METADATA_KEYS].join(", ")}`,
+        });
+      }
+      let size = 0;
+      try {
+        size = JSON.stringify(value.metadata).length;
+      } catch {
+        ctx.addIssue({ code: "custom", path: ["metadata"], message: "metadata must be JSON-serializable" });
+      }
+      if (size > MAX_METADATA_BYTES) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["metadata"],
+          message: `metadata must serialize to at most ${MAX_METADATA_BYTES} bytes`,
+        });
+      }
+      if (jsonDepth(value.metadata) > MAX_METADATA_DEPTH) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["metadata"],
+          message: `metadata must be at most ${MAX_METADATA_DEPTH} levels deep`,
+        });
+      }
+    }
+  });
 
 export type EventInput = z.infer<typeof eventInputSchema>;
 
@@ -92,6 +177,15 @@ export async function ingestEvent(
     throw new IngestionError("Event payload failed validation", "validation_error", 422, parsed.error.flatten());
   }
   const input = parsed.data;
+  if (input.provider === "mock" && !communityConfig().mockProviderEnabled) {
+    throw new IngestionError(
+      "The local mock provider is disabled on this deployment. Set TOKENBURN_MOCK_PROVIDER=true to ingest synthetic mock events.",
+      "mock_disabled",
+      400,
+    );
+  }
+  // Mock traffic is synthetic by definition, regardless of what the caller claims.
+  const usageSource = input.provider === "mock" ? "synthetic" : input.usageSource;
   const occurredAt = input.occurredAt ? new Date(input.occurredAt) : new Date();
   if (Number.isNaN(occurredAt.getTime())) {
     throw new IngestionError("occurredAt is not a valid timestamp", "invalid_timestamp", 422);
@@ -100,15 +194,18 @@ export async function ingestEvent(
     throw new IngestionError("occurredAt cannot be more than 5 minutes in the future", "future_timestamp", 422);
   }
 
+  const environment = resolveEnvironment(ctx, input.environment);
+
   const adapter = getAdapter(input.provider);
   const model = adapter ? adapter.normalizeModel(input.model) : input.model;
   const pricing = await resolvePricing(db, input.provider, model, occurredAt);
   if (!pricing) {
+    const missing = await explainMissingPricing(db, input.provider, model, occurredAt);
     throw new IngestionError(
-      `No pricing entry for ${input.provider}/${model} effective at ${occurredAt.toISOString()}`,
+      `No billable pricing entry for ${input.provider}/${model} at ${occurredAt.toISOString()} (${missing.reason}).`,
       "pricing_missing",
       422,
-      { provider: input.provider, model, hint: "Publish a pricing version in Settings → Pricing catalog." },
+      { provider: input.provider, model, reason: missing.reason, hint: missing.hint },
     );
   }
 
@@ -130,7 +227,7 @@ export async function ingestEvent(
     .values({
       orgId: ctx.orgId,
       projectId: ctx.projectId,
-      environment: input.environment ?? ctx.environment ?? "production",
+      environment,
       feature: sanitizeSegment(input.feature ?? "unnamed", "unnamed"),
       provider: input.provider,
       model,
@@ -151,8 +248,8 @@ export async function ingestEvent(
       costUsd: costUsd.toFixed(6),
       costBreakdown: { ...breakdown, pricingVersion: pricing.version },
       occurredAt,
-      usageSource: input.usageSource,
-      isSynthetic: input.usageSource === "synthetic",
+      usageSource,
+      isSynthetic: usageSource === "synthetic",
       tags: input.tags ?? null,
       metadata: {
         ...(input.metadata ?? {}),

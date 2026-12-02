@@ -1,4 +1,6 @@
 import { getAdapter, normalizeProviderError, redactSecrets } from "@/lib/providers";
+import { buildMockReply, mockUsage } from "@/lib/providers/mock";
+import { communityConfig } from "@/lib/community/config";
 import {
   asNumber,
   asRecord,
@@ -634,6 +636,101 @@ export function openAIErrorBody(info: ProviderErrorInfo, status: number): Record
   };
 }
 
+function assertMockEnabled(): void {
+  if (communityConfig().mockProviderEnabled) return;
+  throw new GatewayTransportError(
+    {
+      code: "mock_disabled",
+      message:
+        "The local mock provider is disabled. Set TOKENBURN_MOCK_PROVIDER=true to enable synthetic local completions.",
+      retryable: false,
+    },
+    400,
+    null,
+    0,
+  );
+}
+
+/** Deterministic in-process completion. No network call, no credential, always synthetic. */
+function completeMockChat(input: GatewayTransportInput): GatewayCompletion {
+  assertMockEnabled();
+  const started = performance.now();
+  const reply = buildMockReply({
+    messages: input.request.messages,
+    model: input.model,
+    maxOutputTokens: input.maxOutputTokens,
+  });
+  const id = `chatcmpl-mock-${uuid()}`;
+  const latencyMs = Math.max(0, Math.round(performance.now() - started));
+  return {
+    id,
+    model: input.model,
+    content: reply.content,
+    toolCalls: [],
+    finishReason: "stop",
+    usage: mockUsage({
+      model: input.model,
+      inputTokens: reply.inputTokens,
+      outputTokens: reply.outputTokens,
+      latencyMs,
+      requestId: id,
+    }),
+    latencyMs,
+    status: 200,
+    attempts: 1,
+    providerRequestId: id,
+    error: null,
+  };
+}
+
+/** OpenAI-shaped SSE stream for the mock provider, with a synthetic usage chunk. */
+function mockStreamChat(input: GatewayTransportInput): {
+  stream: ReadableStream<Uint8Array>;
+  done: Promise<GatewayCompletion>;
+} {
+  assertMockEnabled();
+  const id = `chatcmpl-mock-${uuid()}`;
+  const reply = buildMockReply({
+    messages: input.request.messages,
+    model: input.model,
+    maxOutputTokens: input.maxOutputTokens,
+  });
+  const usage = mockUsage({
+    model: input.model,
+    inputTokens: reply.inputTokens,
+    outputTokens: reply.outputTokens,
+    latencyMs: 0,
+    requestId: id,
+  });
+  const encoder = new TextEncoder();
+  const chunks = [
+    streamChunk(id, input.model, { role: "assistant", content: "" }),
+    streamChunk(id, input.model, { content: reply.content }),
+    streamChunk(id, input.model, {}, "stop", toOpenAIUsage(usage)),
+    "data: [DONE]\n\n",
+  ].map((chunk) => encoder.encode(chunk));
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk);
+      controller.close();
+    },
+  });
+  const done = Promise.resolve<GatewayCompletion>({
+    id,
+    model: input.model,
+    content: reply.content,
+    toolCalls: [],
+    finishReason: "stop",
+    usage,
+    latencyMs: 0,
+    status: 200,
+    attempts: 1,
+    providerRequestId: id,
+    error: null,
+  });
+  return { stream, done };
+}
+
 /**
  * Executes a non-streaming completion, normalizes provider usage and translates the response to a
  * canonical shape. Retries 429/5xx/network failures with backoff; the API key is never logged.
@@ -648,6 +745,7 @@ export async function completeChat(input: GatewayTransportInput): Promise<Gatewa
       0,
     );
   }
+  if (input.provider === "mock") return completeMockChat(input);
   const doFetch = input.fetchImpl ?? fetch;
   const sleep = input.sleep ?? sleepImpl;
   const maxAttempts = Math.min(Math.max(input.maxAttempts ?? 3, 1), 5);
@@ -787,6 +885,7 @@ export async function streamChat(
       0,
     );
   }
+  if (input.provider === "mock") return mockStreamChat(input);
   const doFetch = input.fetchImpl ?? fetch;
   const sleep = input.sleep ?? sleepImpl;
   const maxAttempts = Math.min(Math.max(input.maxAttempts ?? 2, 1), 4);

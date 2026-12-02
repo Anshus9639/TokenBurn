@@ -1,7 +1,11 @@
 {
   "name": "tokenburn",
-  "version": "0.1.0",
+  "version": "2.5.0",
   "private": true,
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "next dev --turbopack",
     "build": "next build",
@@ -9,6 +13,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "node --import tsx --test --test-concurrency=1 \"tests/**/*.test.ts\"",
+    "check:prod": "tsx scripts/check-prod.ts",
+    "secret:scan": "tsx scripts/secret-scan.ts",
     "db:generate": "drizzle-kit generate",
     "db:seed": "tsx scripts/seed.ts",
     "db:reset": "tsx scripts/reset.ts"
@@ -53,9 +59,12 @@
     "embedded-postgres": "^18.7.0-beta.19",
     "eslint": "^9.39.5",
     "eslint-config-next": "^15.5.29",
-    "postcss": "^8.5.6",
+    "postcss": "^8.5.34",
     "tailwindcss": "^3.4.19",
     "tsx": "^4.20.6",
     "typescript": "^5.9.2"
+  },
+  "overrides": {
+    "postcss": "$postcss"
   }
 }

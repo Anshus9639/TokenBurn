@@ -16,6 +16,7 @@ import {
 import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { requireSession, can } from "@/lib/auth";
+import { communityConfig } from "@/lib/community/config";
 import {
   apiKeys,
   environments,
@@ -25,12 +26,15 @@ import {
   providers,
   users,
 } from "@/lib/db/schema";
-import { getActiveCatalog } from "@/lib/pricing-db";
+import { getActiveCatalog, getPricingHistory } from "@/lib/pricing-db";
 import { hasEnvProviderKey } from "@/lib/providers/env-keys";
 import {
   addMemberAction,
+  createPricingDraftAction,
   disconnectProviderAction,
+  publishPricingVersionAction,
   removeMemberAction,
+  retirePricingVersionAction,
   saveProviderAction,
   updateOrgProfileAction,
   verifyProviderConnectionAction,
@@ -48,7 +52,7 @@ import { ActionForm } from "@/components/action-form";
 import { ConfirmForm } from "@/components/confirm-form";
 import { MemberRoleControl } from "@/components/member-role-control";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { cn, formatDate, formatInt, formatMs, formatUSD } from "@/lib/utils";
+import { cn, formatDate, formatInt, formatUSD } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -128,13 +132,15 @@ export default async function SettingsPage({
   const session = await requireSession();
   const db = await getDb();
   const orgId = session.org.id;
+  const config = communityConfig();
 
   const canManageOrg = can(session.role, "manage_org");
   const canManageMembers = can(session.role, "manage_members");
   const canManageProviders = can(session.role, "manage_providers");
+  const canManagePricing = can(session.role, "manage_pricing");
   const canManageKeys = can(session.role, "manage_keys");
 
-  const [memberRows, providerRows, keyRows, projectRows, catalog, orgRows] = await Promise.all([
+  const [memberRows, providerRows, keyRows, projectRows, catalog, pricingHistory, orgRows] = await Promise.all([
     db
       .select({
         id: memberships.id,
@@ -170,6 +176,7 @@ export default async function SettingsPage({
       .orderBy(desc(apiKeys.createdAt)),
     db.select({ id: projects.id, name: projects.name }).from(projects).where(eq(projects.orgId, orgId)),
     getActiveCatalog(db),
+    getPricingHistory(db),
     db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1),
   ]);
 
@@ -178,6 +185,9 @@ export default async function SettingsPage({
   const providerByKey = new Map(providerRows.map((p) => [p.provider, p]));
   const activeKeys = keyRows.filter((k) => !k.revokedAt);
   const configuredProviders = providerRows.filter((p) => p.status !== "disconnected");
+  const pricingDrafts = pricingHistory.filter((p) => p.status === "draft");
+  const pricingRetired = pricingHistory.filter((p) => p.status === "retired").slice(0, 25);
+  const verifiedModels = catalog.filter((p) => p.verified).length;
 
   return (
     <div className="space-y-5">
@@ -186,7 +196,7 @@ export default async function SettingsPage({
         title="Settings & Integrations"
         description="Organization profile, membership roles, encrypted provider credentials and the versioned pricing catalog."
       >
-        <Badge variant="outline">{org?.plan ?? "scale"} plan</Badge>
+        <Badge variant="outline">{config.edition} edition</Badge>
         <Badge variant={settings?.dataMode === "synthetic" ? "warn" : "good"}>
           {settings?.dataMode ?? "synthetic"} data
         </Badge>
@@ -259,8 +269,8 @@ export default async function SettingsPage({
                     <Field label="Slug" hint="immutable">
                       <Input defaultValue={org?.slug ?? ""} disabled />
                     </Field>
-                    <Field label="Plan" hint="billing handled off-platform">
-                      <Input defaultValue={org?.plan ?? "scale"} disabled />
+                    <Field label="Edition" hint="open-source community edition">
+                      <Input defaultValue={config.edition} disabled />
                     </Field>
                   </div>
                   <Field label="Data mode" hint="labels provenance; does not convert events">
@@ -460,6 +470,22 @@ export default async function SettingsPage({
 
       {tab === "providers" ? (
         <div className="space-y-4">
+          {config.mockProviderEnabled ? (
+            <div className="panel border-accent-amber/40 p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="warn">Mock provider enabled</Badge>
+                <span className="text-[12px] font-medium text-ink">Local synthetic completions are available</span>
+              </div>
+              <p className="mt-2 max-w-3xl text-[11.5px] leading-relaxed text-ink-faint">
+                The <span className="font-mono text-ink-muted">mock</span> provider runs in this process and never
+                contacts a remote API. Request <span className="font-mono text-ink-muted">mock/echo-small</span> or{" "}
+                <span className="font-mono text-ink-muted">mock/echo-large</span> through the gateway. Every response
+                carries <span className="font-mono text-ink-muted">x-tokenburn-synthetic: true</span> and usage is stored
+                with <span className="font-mono text-ink-muted">usage_source = synthetic</span>. Disable it with{" "}
+                <span className="font-mono text-ink-muted">TOKENBURN_MOCK_PROVIDER=false</span>.
+              </p>
+            </div>
+          ) : null}
           <SectionHeader
             title="Provider credentials"
             hint="Encrypted at rest · operator env keys as fallback"
@@ -659,7 +685,105 @@ export default async function SettingsPage({
 
       {tab === "pricing" ? (
         <div className="space-y-4">
-          <SectionHeader title="Active pricing catalog" hint={`${catalog.length} rows · versioned · per 1M tokens`} />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SectionHeader
+              title="Active pricing catalog"
+              hint={`${catalog.length} billable models · ${verifiedModels} verified · ${catalog.length - verifiedModels} unverified estimates`}
+            />
+            {canManagePricing ? (
+              <DialogForm
+                trigger={
+                  <Button size="sm">
+                    <Plus /> New pricing draft
+                  </Button>
+                }
+                title="Draft a pricing version"
+                description="Drafts never price usage. Publishing supersedes the previous version from its effective date and keeps every earlier version for historical re-costing."
+                action={createPricingDraftAction}
+                submitLabel="Save draft"
+                className="max-w-2xl"
+              >
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="Provider">
+                    <select name="provider" className={selectClass} defaultValue="gemini">
+                      {PROVIDER_ORDER.map((p) => (
+                        <option key={p} value={p}>
+                          {PROVIDER_META[p]!.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Model id" hint="as reported by the provider">
+                    <Input name="model" required maxLength={120} placeholder="gemini-3.5-flash-lite" />
+                  </Field>
+                  <Field label="Display name">
+                    <Input name="displayName" required maxLength={120} placeholder="Gemini 3.5 Flash-Lite" />
+                  </Field>
+                  <Field label="Family" hint="optional">
+                    <Input name="family" maxLength={80} placeholder="Gemini 3" />
+                  </Field>
+                  <Field label="Category">
+                    <select name="category" className={selectClass} defaultValue="mid">
+                      <option value="frontier">frontier</option>
+                      <option value="mid">mid</option>
+                      <option value="economy">economy</option>
+                      <option value="reasoning">reasoning</option>
+                      <option value="embedding">embedding</option>
+                    </select>
+                  </Field>
+                  <Field label="Effective from" hint="UTC date">
+                    <Input name="effectiveFrom" type="date" required />
+                  </Field>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-4">
+                  <Field label="Input / 1M">
+                    <Input name="inputPerM" type="number" step="0.0001" min="0" required placeholder="0.30" />
+                  </Field>
+                  <Field label="Cached / 1M">
+                    <Input name="cachedInputPerM" type="number" step="0.0001" min="0" required placeholder="0.03" />
+                  </Field>
+                  <Field label="Output / 1M">
+                    <Input name="outputPerM" type="number" step="0.0001" min="0" required placeholder="2.50" />
+                  </Field>
+                  <Field label="Cache write / 1M" hint="blank = 1.25× input">
+                    <Input name="cacheWritePerM" type="number" step="0.0001" min="0" placeholder="" />
+                  </Field>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-4">
+                  <Field label="Context window">
+                    <Input name="contextWindow" type="number" min="1" required defaultValue={1_048_576} />
+                  </Field>
+                  <Field label="Max output">
+                    <Input name="maxOutput" type="number" min="0" required defaultValue={65_536} />
+                  </Field>
+                  <Field label="Quality score" hint="0–100, editorial">
+                    <Input name="qualityScore" type="number" min="0" max="100" required defaultValue={70} />
+                  </Field>
+                  <Field label="Typical latency (ms)" hint="editorial">
+                    <Input name="typicalLatencyMs" type="number" min="1" required defaultValue={600} />
+                  </Field>
+                </div>
+                <Field label="Source URL" hint="https link to the provider pricing page">
+                  <Input name="sourceUrl" type="url" required placeholder="https://aistudio.google.com/docs/pricing" />
+                </Field>
+                <Field label="Notes">
+                  <Input name="notes" maxLength={500} placeholder="Read on the provider pricing page on …" />
+                </Field>
+                <label className="flex items-start gap-2 text-[11px] leading-relaxed text-ink-muted">
+                  <input type="checkbox" name="verified" className="mt-0.5" />
+                  <span>
+                    I read these rates on the linked provider pricing page. Leave unchecked for estimates — estimates are
+                    labeled across the app and are not treated as verified financial data.
+                  </span>
+                </label>
+              </DialogForm>
+            ) : (
+              <Badge variant="outline">
+                <Lock className="size-3" /> Admin access required to draft or publish
+              </Badge>
+            )}
+          </div>
+
           <Card>
             <CardContent className="px-0 pb-0">
               <Table>
@@ -670,11 +794,11 @@ export default async function SettingsPage({
                     <TableHead className="text-right">Cached</TableHead>
                     <TableHead className="text-right">Output</TableHead>
                     <TableHead className="text-right">Cache write</TableHead>
-                    <TableHead className="text-right">Context</TableHead>
                     <TableHead className="text-right">Quality</TableHead>
-                    <TableHead className="text-right">Latency</TableHead>
                     <TableHead className="text-right">Version</TableHead>
                     <TableHead>Effective</TableHead>
+                    <TableHead>Source</TableHead>
+                    {canManagePricing ? <TableHead className="text-right">Actions</TableHead> : null}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -705,13 +829,51 @@ export default async function SettingsPage({
                         <TableCell className="text-right font-mono text-[10.5px] tabular text-ink-faint">
                           {p.cacheWritePerM === null ? "1.25× in" : formatUSD(p.cacheWritePerM, true)}
                         </TableCell>
-                        <TableCell className="text-right font-mono text-[10.5px] tabular text-ink-faint">
-                          {formatInt(p.contextWindow)}
-                        </TableCell>
                         <TableCell className="text-right font-mono text-[10.5px] tabular text-ink-muted">{p.qualityScore}</TableCell>
-                        <TableCell className="text-right font-mono text-[10.5px] tabular text-ink-faint">{formatMs(p.typicalLatencyMs)}</TableCell>
                         <TableCell className="text-right font-mono text-[10.5px] tabular text-ink-muted">v{p.version}</TableCell>
                         <TableCell className="font-mono text-[10px] text-ink-faint">{formatDate(p.effectiveFrom)}</TableCell>
+                        <TableCell>
+                          <div className="flex flex-col items-start gap-1">
+                            {p.provider === "mock" ? (
+                              <Badge variant="warn">Synthetic fixture</Badge>
+                            ) : p.verified ? (
+                              <Badge variant="good">Verified</Badge>
+                            ) : (
+                              <Badge variant="warn">Estimate</Badge>
+                            )}
+                            {p.sourceUrl ? (
+                              <a
+                                href={p.sourceUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-[10px] text-ink-faint hover:text-ink-muted"
+                              >
+                                source <ExternalLink className="size-2.5" />
+                              </a>
+                            ) : (
+                              <span className="text-[10px] text-ink-faint">no source URL</span>
+                            )}
+                          </div>
+                        </TableCell>
+                        {canManagePricing ? (
+                          <TableCell className="text-right">
+                            {p.provider === "mock" ? (
+                              <span className="text-[10px] text-ink-faint">fixture</span>
+                            ) : (
+                              <ActionForm
+                                action={retirePricingVersionAction}
+                                submitLabel="Retire"
+                                pendingLabel="Retiring…"
+                                variant="ghost"
+                                size="sm"
+                                className="inline-flex"
+                                footer="inline"
+                              >
+                                <input type="hidden" name="id" value={p.id} />
+                              </ActionForm>
+                            )}
+                          </TableCell>
+                        ) : null}
                       </TableRow>
                     ))}
                 </TableBody>
@@ -722,12 +884,98 @@ export default async function SettingsPage({
           <DataNote>
             <Tags className="mt-0.5 size-3 shrink-0" />
             <span>
-              Pricing is versioned by <span className="font-mono text-ink-muted">(provider, model, version)</span>. New rates
-              supersede old rows rather than overwriting them, so historical events keep the price that applied when they
-              occurred. All costs are computed server-side with the authoritative engine — six-decimal precision, cached
-              input as a subset of total input.
+              Rates marked <span className="text-ink-muted">Verified</span> were read on the linked provider pricing page;
+              everything else is an estimate and is labeled as such. Publishing supersedes the prior version from its
+              effective date without rewriting it, so historical events keep their original cost and pricing version.
+              Retirement removes a model from routing and new billing but never deletes its history; usage of a retired
+              model is rejected as{" "}
+              <span className="font-mono text-ink-muted">pricing_missing</span> until a current version is published.
             </span>
           </DataNote>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <SectionHeader
+              title="Drafts & retired versions"
+              hint={`${pricingDrafts.length} draft${pricingDrafts.length === 1 ? "" : "s"} · ${pricingRetired.length} retired versions shown`}
+            />
+          </div>
+          <Card>
+            <CardContent className="px-0 pb-0">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Model</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Input / Output</TableHead>
+                    <TableHead>Effective</TableHead>
+                    <TableHead>Evidence</TableHead>
+                    {canManagePricing ? <TableHead className="text-right">Actions</TableHead> : null}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {pricingDrafts.length === 0 && pricingRetired.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={canManagePricing ? 6 : 5} className="text-[11.5px] text-ink-faint">
+                        No drafts or retired versions. Published versions are listed above.
+                      </TableCell>
+                    </TableRow>
+                  ) : null}
+                  {[...pricingDrafts, ...pricingRetired].map((p) => (
+                    <TableRow key={p.id}>
+                      <TableCell>
+                        <div className="font-medium text-ink">{p.displayName}</div>
+                        <div className="mt-0.5 font-mono text-[9.5px] uppercase text-ink-faint">
+                          {p.provider} · v{String(p.version)} · {p.model}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        {p.status === "draft" ? <Badge variant="warn">Draft</Badge> : <Badge variant="outline">Retired</Badge>}
+                      </TableCell>
+                      <TableCell className="text-right font-mono text-[10.5px] tabular text-ink-muted">
+                        {formatUSD(p.inputPerM, true)} / {formatUSD(p.outputPerM, true)}
+                      </TableCell>
+                      <TableCell className="font-mono text-[10px] text-ink-faint">{formatDate(p.effectiveFrom)}</TableCell>
+                      <TableCell className="max-w-[240px]">
+                        <div className="flex flex-col gap-0.5">
+                          {p.verified ? <Badge variant="good">Verified</Badge> : <Badge variant="warn">Estimate</Badge>}
+                          {p.sourceUrl ? (
+                            <a
+                              href={p.sourceUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 truncate text-[10px] text-ink-faint hover:text-ink-muted"
+                            >
+                              {p.sourceUrl.replace(/^https:\/\//, "")} <ExternalLink className="size-2.5 shrink-0" />
+                            </a>
+                          ) : null}
+                          {p.publishedBy ? <span className="text-[10px] text-ink-faint">by {p.publishedBy}</span> : null}
+                        </div>
+                      </TableCell>
+                      {canManagePricing ? (
+                        <TableCell className="text-right">
+                          {p.status === "draft" ? (
+                            <ActionForm
+                              action={publishPricingVersionAction}
+                              submitLabel="Publish"
+                              pendingLabel="Publishing…"
+                              variant="outline"
+                              size="sm"
+                              className="inline-flex"
+                              footer="inline"
+                            >
+                              <input type="hidden" name="id" value={p.id} />
+                            </ActionForm>
+                          ) : (
+                            <span className="text-[10px] text-ink-faint">history kept</span>
+                          )}
+                        </TableCell>
+                      ) : null}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
         </div>
       ) : null}
     </div>
