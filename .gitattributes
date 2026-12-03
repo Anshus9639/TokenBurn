@@ -1,0 +1,6 @@
+# Keep shell entrypoints LF-only so containers execute correctly when the repository is
+# cloned on Windows with Git's default core.autocrlf=true.
+* text=auto
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.dockerfile text eol=lf

@@ -74,6 +74,21 @@ A half-migrated database fails the boot check rather than serving inconsistent d
 
 ## Docker Compose
 
+**`init:docker: .env already exists. Refusing to overwrite it.`**
+The helper will not replace an existing `.env`. Move it aside, or re-run with
+`npm run init:docker -- --force` if you really want new secrets. Changing `POSTGRES_PASSWORD` on an
+existing database volume does not change the database role; see the password entry below.
+
+**`init:docker: refusing to run with NODE_ENV=production.`**
+The helper is development-first and will not write a `.env` from a production shell. Run it in a
+development shell, or pass `--allow-production` after reviewing the values. The manual
+`cp .env.docker.example .env` path is unaffected.
+
+**The login form accepts the password but returns to `/login`.**
+Production session cookies are `Secure`. `http://localhost` is treated as a secure context by
+browsers, but any other plain-HTTP hostname is not. Use HTTPS, or use `http://localhost` for a local
+evaluation. See `docs/deployment.md#reverse-proxy-and-tls`.
+
 **`app` is unhealthy or restarting.**
 Run `docker compose logs app`. Common causes: `AUTH_SECRET`/`ENCRYPTION_KEY` missing or malformed,
 `POSTGRES_PASSWORD` containing URL-reserved characters, or the database not ready. Check the database
@@ -131,7 +146,10 @@ never calls a provider and returns the decision only.
 
 **`mock_disabled`.**
 The request asked for `mock/<model>` but `TOKENBURN_MOCK_PROVIDER` is not `true`. Enable it and
-restart. Mock usage is always labelled synthetic and is never selected by `auto`/`recommend`.
+restart. Mock usage is always labelled synthetic and is never selected by `auto`/`recommend`. For a
+provider-free example that does not use the mock provider, run
+`node examples/usage-report/index.mjs --estimated`; that reports estimated usage and labels it as
+such.
 
 ## Pricing and reconciliation
 
@@ -145,8 +163,9 @@ usage is never provider-reported, so it never contributes to verified savings.
 
 **Totals include synthetic traffic.**
 Check the amber **Synthetic usage in range** banner on Analytics, `syntheticRequests` in
-`GET /api/v1/usage`, or the `is_synthetic` column in the CSV export. Remove the mock provider or
-the demo fixture before reconciling spend.
+`GET /api/v1/usage`, or the `is_synthetic` and `usage_source` columns in the CSV export. Remove the
+mock provider or the demo fixture before reconciling spend. Estimated rows are not synthetic, but
+they are still not provider-reported and never count as realized savings.
 
 **Costs are zero or missing.**
 An event whose model has no active pricing row cannot be priced. The ingestion response and

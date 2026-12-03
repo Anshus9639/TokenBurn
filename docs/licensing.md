@@ -7,8 +7,14 @@ that a modified TokenBurn offered as a network service must also publish its sou
 separate commercial license requirement for self-hosting.
 
 - Core application, server, UI and tests: AGPL-3.0-only.
-- SDKs, integration examples and the OpenAPI schema: Apache-2.0 (see [`NOTICE`](../NOTICE)).
-- Documentation prose: AGPL-3.0-only unless a file says otherwise.
+- Documentation prose under `docs/`, including the HTTP API guide [`docs/api.md`](./api.md):
+  AGPL-3.0-only.
+- Integration examples and their READMEs under [`examples/`](../examples/): Apache-2.0 (see
+  [`examples/LICENSE`](../examples/LICENSE)).
+- The OpenAPI specification [`docs/openapi.yaml`](./openapi.yaml): Apache-2.0.
+
+Only the Apache-2.0 files listed above are licensed for reuse as SDK material; the rest of `docs/`
+is not relicensed.
 
 Contributions require a Developer Certificate of Origin sign-off and a license grant that allows the
 project to relicense under a compatible license in the future. See

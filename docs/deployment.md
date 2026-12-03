@@ -24,8 +24,20 @@ For a quick local run without Docker, see the root [`README.md`](../README.md).
 ## Docker Compose quick start
 
 ```bash
-git clone <your-fork-or-release-tarball> tokenburn
+git clone https://github.com/Anshus9639/TokenBurn.git tokenburn
 cd tokenburn
+npm run init:docker          # or: cp .env.docker.example .env
+```
+
+With Node.js 22/24, `npm run init:docker` generates the three required secrets and writes `.env` with
+mode `0600`. Add `-- --demo` to enable the synthetic mock provider and
+`TOKENBURN_BASE_URL=http://localhost:3000`.
+
+The helper refuses to run when `NODE_ENV=production` unless you pass `--allow-production`. That keeps
+demo defaults out of a production shell; review the generated base URL, mock-provider setting and
+secrets before starting. Without Node, copy the example file and set the values manually:
+
+```bash
 cp .env.docker.example .env
 ```
 
@@ -51,9 +63,10 @@ it over the Compose network as `db:5432`.
 ### First-run setup
 
 The container runs with `NODE_ENV=production`, so session cookies are `Secure` and the session
-cookie is `__Host-tb_session`. **Serve the instance over HTTPS** (directly or through a TLS
-terminating proxy). A production instance opened over plain HTTP will accept the setup form but not
-persist the login session. For a local HTTP-only evaluation, use `npm run dev` instead of Compose.
+cookie is `__Host-tb_session`. **Serve a networked instance over HTTPS** (directly or through a TLS
+terminating proxy). A production instance opened over a non-local plain-HTTP hostname will accept
+the setup form but not persist the login session. Browsers treat `http://localhost` as a secure
+context, so the local Docker quick start works; use HTTPS for every other hostname.
 
 1. Open `https://your-domain` (or your `TOKENBURN_BASE_URL`). It redirects to `/setup`.
 2. The one-time setup token is written to the `tokenburn-data` volume at `/app/.data/setup-token`
@@ -129,8 +142,9 @@ at the domain root (no path prefix).
 ## Health and observability
 
 `GET /api/v1/health` returns `200` with dependency status when the database is reachable. It reports
-the rate-limit backend, pricing-catalog state and whether the mock provider is enabled. Use it for
-liveness; do not use it to decide whether a request can be served.
+`database` (`reachable`/`unreachable`), `databaseBackend` (`postgres`/`pglite`), the rate-limit
+backend, pricing-catalog state, the running `version` and whether the mock provider is enabled. Use
+it for liveness; do not use it to decide whether a request can be served.
 
 Logs are one JSON object per line on stdout. Field names matching key/token/secret/password/credential
 are redacted, as are credential-shaped strings. Ship logs to your own aggregator if you need

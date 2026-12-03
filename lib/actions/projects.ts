@@ -185,7 +185,10 @@ export async function createApiKeyAction(_prev: ActionState, formData: FormData)
       userAgent: meta.userAgent,
     });
 
-    revalidatePath(`/projects/${projectId}`);
+    // Revalidate the project index, not the current project page. Revalidating the
+    // current route replaces the client tree and can discard the one-time key panel
+    // before the user copies it.
+    revalidatePath("/projects");
     revalidatePath("/explorer");
     return {
       ok: true,

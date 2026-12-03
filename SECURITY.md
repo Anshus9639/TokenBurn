@@ -14,7 +14,11 @@ minor release. Older releases are best-effort.
 
 Do **not** open a public issue, discussion or pull request for a suspected vulnerability.
 
-Email `security@tokenburn.dev` with:
+Use GitHub's private vulnerability reporting for this repository:
+
+<https://github.com/Anshus9639/TokenBurn/security/advisories/new>
+
+Include:
 
 - a description of the issue and the affected component;
 - reproduction steps or a proof of concept;
@@ -23,8 +27,9 @@ Email `security@tokenburn.dev` with:
 - any suggested fix or mitigation;
 - whether you want to be credited.
 
-If you prefer encrypted email, request a PGP key in the first message. Never include real customer
-data, production credentials or third-party personal information in a report.
+If private reporting is unavailable, open a minimal public issue asking a maintainer for a private
+channel. Do not include vulnerability details in that issue. Never include real customer data,
+production credentials or third-party personal information in a report.
 
 ## What to expect
 

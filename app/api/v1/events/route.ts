@@ -82,6 +82,8 @@ export async function GET(request: Request) {
         latencyMs: usageEvents.latencyMs,
         statusCode: usageEvents.statusCode,
         costUsd: usageEvents.costUsd,
+        usageSource: usageEvents.usageSource,
+        isSynthetic: usageEvents.isSynthetic,
         occurredAt: usageEvents.occurredAt,
       })
       .from(usageEvents)

@@ -178,8 +178,9 @@ The container runs as a non-root user, excludes `.env`/`.data`/`node_modules`/`.
 context, publishes no database port, and applies migrations before serving traffic. Restore drills
 are documented in `docs/backup-restore.md`.
 
-Last executed end to end on 2026-12-03 (Docker Engine 29.10.1, Compose v5.8.1); the recorded
-results are in `docs/opensource-2.5-assessment.md` section 13.5.
+Last executed end to end on 2026-12-03 (Docker Engine 29.10.1, Compose v5.8.1) for the 2.5.1
+release candidate; the recorded results are in `docs/verification.md` and
+`docs/opensource-2.5-assessment.md` section 13.7.
 
 All checks must pass. Any exception must be written down in this document with an owner and an
 expiry date.

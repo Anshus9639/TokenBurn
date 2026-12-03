@@ -1,0 +1,57 @@
+name: Feature request
+description: Suggest a problem to solve or an adoption improvement.
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        TokenBurn 2.5 is a self-hosted community edition. Feature requests are most useful when
+        they describe the problem, the current workaround and who benefits.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the smallest change that would solve it.
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Existing workarounds, other tools, or a documentation-only fix.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Installation and Docker
+        - Documentation and examples
+        - Usage ingestion
+        - Pricing and cost engine
+        - Gateway and routing
+        - Analytics and reporting
+        - Governance and budgets
+        - Security
+        - Other
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Confirmations
+      options:
+        - label: I searched existing issues and the documentation.
+          required: true
+        - label: This request does not require a hosted service or paid dependency.
+          required: false

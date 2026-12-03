@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://github.com/Anshus9639/TokenBurn/tree/main/docs
+    about: Quick start, deployment, PostgreSQL, API integration, pricing and troubleshooting.
+  - name: Report a security vulnerability
+    url: https://github.com/Anshus9639/TokenBurn/security/advisories/new
+    about: Use private vulnerability reporting. Do not open a public issue with exploit details.
+  - name: Contributing guide
+    url: https://github.com/Anshus9639/TokenBurn/blob/main/CONTRIBUTING.md
+    about: Development setup, DCO sign-off and pull request expectations.

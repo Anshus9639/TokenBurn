@@ -1,6 +1,6 @@
 {
   "name": "tokenburn",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "private": true,
   "license": "AGPL-3.0-only",
   "engines": {
@@ -15,6 +15,8 @@
     "test": "node --import tsx --test --test-concurrency=1 \"tests/**/*.test.ts\"",
     "check:prod": "tsx scripts/check-prod.ts",
     "secret:scan": "tsx scripts/secret-scan.ts",
+    "init:docker": "node scripts/init-docker-env.mjs",
+    "example:usage": "node examples/usage-report/index.mjs",
     "db:generate": "drizzle-kit generate",
     "db:seed": "tsx scripts/seed.ts",
     "db:reset": "tsx scripts/reset.ts"

@@ -22,11 +22,11 @@ test("production boot rejects demo seeding and demo credentials", () => {
   const seedEnabled = validateEnv({ ...PROD_BASE, TOKENBURN_DEMO_SEED: "1" });
   assert.ok(seedEnabled.errors.some((e) => e.key === "TOKENBURN_DEMO_SEED"));
 
-  const creds = validateEnv({ ...PROD_BASE, DEMO_EMAIL: "x@example.com", DEMO_PASSWORD: "hunter2hunter2" });
+  const creds = validateEnv({ ...PROD_BASE, DEMO_EMAIL: "x@example.com", DEMO_PASSWORD: "hunter2hunter2-placeholder" });
   assert.ok(creds.errors.some((e) => e.key === "DEMO_EMAIL"));
   assert.ok(creds.errors.some((e) => e.key === "DEMO_PASSWORD"));
 
-  const apiKey = validateEnv({ ...PROD_BASE, DEMO_API_KEY: "tb_live_deadbeef" });
+  const apiKey = validateEnv({ ...PROD_BASE, DEMO_API_KEY: "tb_live_deadbeef_placeholder" });
   assert.ok(apiKey.errors.some((e) => e.key === "DEMO_API_KEY"));
 });
 
@@ -37,9 +37,9 @@ test("production boot is clean without demo settings", () => {
 });
 
 test("demo mode is development-only and never exposes credentials in production", () => {
-  const devEnv = { NODE_ENV: "development", DEMO_EMAIL: "dev@example.com", DEMO_PASSWORD: "local-only-pass" };
+  const devEnv = { NODE_ENV: "development", DEMO_EMAIL: "dev@example.com", DEMO_PASSWORD: "local-only-placeholder" };
   assert.equal(isDemoModeEnabled(devEnv, "development"), true);
-  assert.deepEqual(demoCredentials(devEnv, "development"), { email: "dev@example.com", password: "local-only-pass" });
+  assert.deepEqual(demoCredentials(devEnv, "development"), { email: "dev@example.com", password: "local-only-placeholder" });
 
   const defaultDev = demoCredentials({ NODE_ENV: "development", TOKENBURN_DEMO_SEED: "1" }, "development");
   assert.equal(defaultDev, null, "there are no built-in demo credentials");

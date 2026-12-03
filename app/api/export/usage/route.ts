@@ -39,11 +39,13 @@ export async function GET(request: Request) {
     latency_ms: number;
     status_code: number;
     cost_usd: string;
+    usage_source: string;
     is_synthetic: boolean;
   }>(
     `select ue.occurred_at, p.name as project_name, ue.environment, ue.feature, ue.provider, ue.model,
             ue.request_id, ue.prompt_hash, ue.input_tokens, ue.cached_input_tokens, ue.cache_write_tokens,
-            ue.output_tokens, ue.reasoning_tokens, ue.latency_ms, ue.status_code, ue.cost_usd, ue.is_synthetic
+            ue.output_tokens, ue.reasoning_tokens, ue.latency_ms, ue.status_code, ue.cost_usd,
+            ue.usage_source, ue.is_synthetic
        from usage_events ue join projects p on p.id = ue.project_id
       where ${where}
       order by ue.occurred_at desc
@@ -68,6 +70,7 @@ export async function GET(request: Request) {
     "latency_ms",
     "status_code",
     "cost_usd",
+    "usage_source",
     "is_synthetic",
   ];
 
@@ -91,6 +94,7 @@ export async function GET(request: Request) {
         row.latency_ms,
         row.status_code,
         Number(row.cost_usd).toFixed(6),
+        row.usage_source,
         row.is_synthetic,
       ]
         .map(csvCell)

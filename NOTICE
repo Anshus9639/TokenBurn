@@ -26,6 +26,13 @@ No third-party package is vendored or modified in this repository unless noted i
 
 ## Documentation and examples
 
-Files under docs/ that describe the HTTP API, and example code intended for integration, are
-licensed under Apache-2.0 so they can be reused by SDKs and integrations. The application source
-remains AGPL-3.0-only.
+The TokenBurn application, its server, UI, tests and general documentation prose under `docs/` are
+licensed under AGPL-3.0-only. This includes `docs/api.md`, which describes the HTTP API for operators
+and integrators.
+
+The following are licensed under Apache-2.0 so they can be reused by SDKs and integrations:
+
+- everything under `examples/`, including the example READMEs;
+- the OpenAPI specification at `docs/openapi.yaml`.
+
+The full Apache-2.0 text is in `examples/LICENSE`. The AGPL-3.0-only text is in `LICENSE`.
