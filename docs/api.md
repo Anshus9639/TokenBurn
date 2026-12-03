@@ -114,12 +114,17 @@ Returns the latest events for the authenticated project.
       "latencyMs": 940,
       "statusCode": 200,
       "costUsd": 0.000284,
+      "usageSource": "provider_reported",
+      "isSynthetic": false,
       "occurredAt": "2026-01-01T12:00:00.000Z"
     }
   ],
   "project": { "id": "prj_…", "name": "Support", "slug": "support" }
 }
 ```
+
+The CSV export (`GET /api/export/usage`) includes both `usage_source` and `is_synthetic`, so estimated
+and synthetic rows can be excluded from reconciliation.
 
 ## `POST /chat/completions`
 
@@ -263,5 +268,12 @@ for mock fixtures; `synthetic: true` marks mock rows explicitly.
 
 ## `GET /health`
 
-No authentication. Reports database connectivity, rate-limit backend, active/verified pricing
-counts and `mockProviderEnabled`. Use it for container health checks.
+No authentication. Reports database connectivity (`database: "reachable"`, `databaseBackend`),
+rate-limit backend, active/verified pricing counts and `mockProviderEnabled`. Use it for container
+health checks. The `version` field is read from the running `package.json`.
+
+## License
+
+This guide is documentation prose and is licensed under **AGPL-3.0-only**, the same as the TokenBurn
+application. The OpenAPI specification at [`openapi.yaml`](./openapi.yaml) is **Apache-2.0** so it can
+be reused by SDKs and integrations. See [`../NOTICE`](../NOTICE) and [`licensing.md`](./licensing.md).

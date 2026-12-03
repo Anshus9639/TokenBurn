@@ -59,6 +59,13 @@ const KNOWN_HISTORICAL_PLACEHOLDERS = [
   "sk-live-abcdefghijklmnop",
   "sk-mistral-secret-123456",
   "sk-ant-abcdefgh12345678",
+  // Passwords and synthetic keys that appeared only in test files before the tokens were
+  // changed to explicit placeholders. They are rejected by production validation and were
+  // never usable credentials.
+  "hunter2hunter2",
+  "tb_live_deadbeef",
+  "local-only-pass",
+  "long-enough-password",
 ];
 
 const PATTERNS: Array<{ name: string; regex: RegExp }> = [

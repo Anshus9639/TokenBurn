@@ -1,0 +1,92 @@
+name: Bug report
+description: Report a reproducible problem with TokenBurn.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. **Do not paste API keys, provider credentials, prompts, customer
+        data or unredacted logs.** For security vulnerabilities, use the private reporting link
+        instead of this form.
+
+  - type: input
+    id: version
+    attributes:
+      label: TokenBurn version or commit
+      description: The `version` from `GET /api/v1/health`, or the commit you tested.
+      placeholder: "2.5.1 or 41b3924"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment
+      options:
+        - Docker Compose
+        - Node.js + PostgreSQL
+        - Local development (PGlite)
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Host environment
+      description: OS, Node version and PostgreSQL version where relevant.
+      placeholder: "Ubuntu 24.04, Node 22.20, PostgreSQL 16"
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Give the smallest sequence that still shows the problem.
+      placeholder: |
+        1. Start from a fresh volume
+        2. Complete /setup
+        3. Send this event...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include the HTTP status, error code and request id where available.
+    validations:
+      required: true
+
+  - type: textarea
+    id: health
+    attributes:
+      label: Health output
+      description: Paste a redacted `curl -s http://localhost:3000/api/v1/health`.
+      render: json
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Redact secrets, tokens, prompts and personal data first. JSON logs are fine.
+      render: shell
+
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Confirmations
+      options:
+        - label: I searched existing issues and the troubleshooting guide.
+          required: true
+        - label: I removed secrets, prompts and personal data from this report.
+          required: true
+        - label: This is not a security vulnerability.
+          required: true

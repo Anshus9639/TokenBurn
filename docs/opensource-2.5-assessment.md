@@ -600,6 +600,11 @@ npm publication.
 
 ### 7.1 Recommended split
 
+> This section records the original licensing assessment and its recommendations. The boundary that
+> was actually adopted is documented in [`NOTICE`](../NOTICE) and [`docs/licensing.md`](./licensing.md):
+> AGPL-3.0-only for the application and documentation prose, Apache-2.0 for `examples/` and
+> `docs/openapi.yaml` only. The CC-BY-4.0 suggestion below was not adopted.
+
 | Component | Recommended license | Why |
 | --- | --- | --- |
 | Server/core (`app/`, `lib/`, `drizzle/`, `scripts/`) | **AGPL-3.0-only** | Keeps hosted derivatives open; aligns with a future managed-hosting business |
@@ -1265,3 +1270,48 @@ Docker verification is complete (13.5) and `npm audit --omit=dev` is clean. Publ
 requires a clean commit and tag from this tree, sign-off on `docs/security-review.md` and
 `docs/licensing.md`, and release notes that separate verified behavior from environment-specific
 notes. Do not publish an image built from a dirty tree.
+
+### 13.7 Phase 2.5.1 adoption release (verified 2026-12-03, unpublished)
+
+2.5.1 is a public-adoption and developer-experience release on top of the 2.5.0 codebase. It adds
+no product surface and no schema migration. The v2.5.0 tag and release history are unchanged.
+
+Adoption work completed:
+
+- Five-minute Docker quick start using the synthetic mock provider and
+  `npm run init:docker -- --demo`; no provider account is needed for the first successful event.
+- Documentation index, PostgreSQL, integration, pricing/provenance, security/retention and FAQ
+  guides, plus a verification record.
+- Runnable Apache-2.0 example at `examples/usage-report` with default, `--estimated` and
+  `--gateway` modes.
+- GitHub issue forms, pull request template and a Node 22/24 CI workflow.
+- Provenance fields added to `GET /api/v1/events` (`usageSource`, `isSynthetic`) and to the CSV
+  export (`usage_source`), matching what the documentation already claimed.
+
+Verification was run on a fresh Docker Compose volume with PostgreSQL 16 and the mock provider. The
+full environment, commands, outputs and limitations are in `docs/verification.md`; the summary is:
+
+| Check | Result |
+| --- | --- |
+| TypeScript / ESLint | Pass |
+| `npm test` | 178 tests, 173 passed, 5 opt-in live-provider skips, 0 failed |
+| `npm run build` | Pass; standalone output |
+| `npm audit --omit=dev` | 0 vulnerabilities |
+| Secret scan, tree and history | Clean |
+| `npm run check:prod` | Pass; expected single-instance rate-limit warning |
+| Docker build and startup | Pass; `app` and `db` healthy, migrations before traffic |
+| Fresh first-run setup | Pass; owner, organization, project, environments and budget created |
+| API key creation | Pass after fixing a real defect: revalidating the current project route discarded the one-time key panel |
+| First synthetic event | `201`, `0.000190`, synthetic provenance |
+| Duplicate replay | `200`, `duplicate=true`, no double count |
+| Restart and rebuild persistence | Event ids, totals and cost unchanged |
+| `pg_dump` / `pg_restore` | Matching row counts and `0.001269` total cost |
+| Example default / estimated / gateway | All three modes passed |
+
+Remaining adoption blockers are operational rather than functional: no live-provider walkthrough was
+performed, there is no hosted demo, and the supported topology is still one app instance. The
+first-ten-user plan and privacy-respecting measurement proposal are in `docs/adoption.md`.
+
+**Publication state:** the 2.5.1 changes were verified from a dirty working tree on top of
+`41b3924`. They must be committed, tagged and published as a separate release before the version is
+announced. Do not publish an image built from an uncommitted tree.

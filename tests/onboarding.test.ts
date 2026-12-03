@@ -19,7 +19,7 @@ import { createTestDb } from "./helpers/db";
 const INPUT = {
   name: "Ada Lovelace",
   email: "Ada@Example.com",
-  password: "long-enough-password",
+  password: "long-enough-placeholder",
   orgName: "Acme Analytics",
   ip: "203.0.113.7",
   userAgent: "test-agent",

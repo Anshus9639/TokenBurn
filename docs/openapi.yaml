@@ -1,7 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
 openapi: 3.1.0
 info:
   title: TokenBurn Community API
-  version: 2.5.0
+  version: 2.5.1
   description: |
     OpenAI-compatible usage ingestion, routing and reporting for a self-hosted TokenBurn
     deployment. Send tokens or prompts; TokenBurn computes cost server-side from the active
@@ -11,8 +12,8 @@ info:
     `is_synthetic = true` / `usageSource = "synthetic"` and must not be treated as
     provider-reported spend.
   license:
-    name: AGPL-3.0-only
-    url: https://www.gnu.org/licenses/agpl-3.0.html
+    name: Apache-2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
 servers:
   - url: http://localhost:3000/api/v1
     description: Local development
@@ -296,11 +297,22 @@ paths:
                 type: object
                 properties:
                   status: { type: string, enum: [ok, degraded] }
-                  database: { type: string }
+                  service: { type: string, enum: [tokenburn] }
+                  version: { type: string }
+                  database: { type: string, enum: [reachable, unreachable] }
+                  databaseBackend: { type: string, enum: [postgres, pglite] }
+                  rateLimitBackend: { type: string }
                   rateLimit: { type: object }
-                  pricing: { type: object }
+                  pricing:
+                    type: object
+                    nullable: true
+                    properties:
+                      activeModels: { type: integer }
+                      verifiedModels: { type: integer }
+                      unpricedPolicy: { type: string, enum: [reject_usage] }
                   mockProviderEnabled: { type: boolean }
                   latencyMs: { type: integer }
+                  timestamp: { type: string, format: date-time }
         "503":
           description: Degraded
 components:
@@ -363,6 +375,10 @@ components:
         tags:
           type: object
           additionalProperties: { type: string }
+        promptText:
+          type: string
+          maxLength: 200000
+          description: Accepted for compatibility; only its length and optional hash are persisted.
         metadata:
           type: object
           additionalProperties: true
@@ -394,6 +410,10 @@ components:
         latencyMs: { type: integer }
         statusCode: { type: integer }
         costUsd: { type: number }
+        usageSource:
+          type: string
+          enum: [provider_reported, estimated, reconciled, synthetic]
+        isSynthetic: { type: boolean }
         occurredAt: { type: string, format: date-time }
     ChatMessage:
       type: object
