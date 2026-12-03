@@ -126,7 +126,8 @@ The 2.5.1 release gate covers:
 
 - TypeScript, ESLint, the automated test suite, and a production standalone build.
 - Docker Compose build and startup; PostgreSQL migrations before traffic; non-root runtime.
-- Fresh-volume first-run setup, API-key creation, synthetic ingestion and duplicate handling.
+- Fresh-volume first-run setup, API-key creation and the one-time copy/dismiss flow, synthetic
+  ingestion and duplicate handling.
 - Persistence across app restart.
 - `pg_dump` and `pg_restore` into a fresh stack with matching row counts and costs.
 - Secret scan of the tree and history, `npm audit --omit=dev`, and `npm run check:prod`.
