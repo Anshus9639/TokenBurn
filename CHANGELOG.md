@@ -45,8 +45,10 @@ Public adoption and developer-experience release. No new product surfaces and no
 
 ### Fixed
 
-- Creating an API key no longer discards the one-time key panel before it can be copied. The server
-  action revalidates the project list instead of replacing the current project route.
+- Creating an API key now leaves the one-time token panel visible until the user copies the key
+  and selects **Done**. The server action returns the token without revalidating the page, and the
+  client refreshes the key list only after the panel is dismissed. The previous "revalidate the
+  project list" change did not prevent the client state reset and is corrected here.
 - Documentation no longer claims that `GET /events` or CSV exports include provenance fields they did
   not return; both endpoints now return those fields.
 - Stale “release candidate / not published” status text removed from the README.

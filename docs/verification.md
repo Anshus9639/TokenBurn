@@ -91,6 +91,8 @@ lets the server price them. It is not a live OpenAI call.
    current `/projects/[id]` route, which replaced the client tree and discarded the key before the
    user could copy it. The action now revalidates `/projects` instead, so the key stays visible until
    the user navigates away. This is an onboarding-blocking bug and is fixed in the 2.5.1 tree.
+   **Superseded after merge:** the merged candidate still reset the panel. See
+   [Post-merge regression and 2.5.1 P0 remediation](#post-merge-regression-and-251-p0-remediation-2026-12-04).
 2. **The health response shape in the docs was wrong.** Documentation said `database: "postgres"`;
    the real response is `database: "reachable"` plus `databaseBackend: "postgres"`. The quick start
    and deployment guide now match the code.
@@ -206,6 +208,55 @@ branch HEAD is the commit the fresh hosted run must verify; its SHA is shown on
 
 The candidate remains **unpublished and untagged**: no 2.5.1 tag, GitHub Release, Docker image, npm
 package or deployment exists.
+
+## Post-merge regression and 2.5.1 P0 remediation (2026-12-04)
+
+The release-readiness audit on the merged candidate reproduced the one-time key failure through the
+real browser UI. The original entry above described an earlier attempted fix that did not hold in the
+merged tree.
+
+- **Merge commit:** `2c0c81e3fbf224418d92fffc85b8402cf64bba1d`.
+- **Verified PR head before merge:** `b8682940f77410a628b00d04679bc39ba411130c`.
+- **Hosted CI before merge:** run `47113303408` passed on Node 22 and Node 24 at `b868294…`.
+- **Post-merge push run:** `47116821323` passed on Node 22 and Node 24 at `2c0c81e…`.
+
+**Symptom.** Creating a key persisted the row and the server action response contained
+`data.token`, but the client reset `useActionState` before the panel rendered. The submit button
+remained on “Creating…” and the plaintext token could not be recovered from the UI.
+
+**Cause.** `createApiKeyAction` called `revalidatePath("/projects")` and
+`revalidatePath("/explorer")` in the same action response that carried the one-time token. The
+revalidation re-rendered the client tree and discarded the token state. Revalidating the project
+index instead of the current route did not prevent the reset.
+
+**Fix.** The action now returns the token without revalidating. The client keeps the token in
+component state, locks further creation, and renders **Copy key** and **Done**. **Done** clears the
+token and reloads the page, so the key list updates only after the one-time display is finished. The
+token is never written to local storage, session storage, cookies, logs or a database column; the
+database continues to store only the SHA-256 hash.
+
+- **Fix commit:** `338cc2f59763528e63252816da74793200cad0c2`.
+- **Regression coverage:** `tests/api-key-creation.test.ts` covers hashed persistence, one-time token
+  return, list projections without the token or hash, cross-organization rejection and
+  environment scoping. `tests/api-key-form.test.ts` renders the real client component in jsdom and
+  covers display after creation, copy without dismissal, the disabled create control, `Done`
+  refreshing the list, storage staying empty, and failed creation not showing a token.
+- **Fresh automated gates after the fix:** `npm ci`, typecheck, lint, `npm test` (190 tests: 185
+  passed, 5 opt-in live-provider tests skipped, 0 failed), `npm run build`, `npm run secret:scan`,
+  `npm audit --omit=dev` (0 vulnerabilities) and `npm run check:prod`.
+- **Fresh Docker/browser verification:** an isolated Compose project (`tokenburn-audit`, port 3100,
+  PostgreSQL 16) was built from the fix tree; health returned `status=ok`, `version=2.5.1`,
+  `database=reachable` and `databaseBackend=postgres`. In the real browser, creating
+  `audit-fix-key-6` rendered the one-time panel with a 56-character token, disabled the create
+  controls, and left `localStorage`, `sessionStorage` and `document.cookie` free of the token.
+  **Copy key** copied the exact value without dismissing the panel; **Done** removed the token and
+  reloaded to a list showing 7 issued keys including the new one. A full reload still showed the key
+  but no complete token. A key created through the same flow authenticated `POST /api/v1/events`
+  (HTTP 201, `costUsd=0.000190`); a duplicate replay returned HTTP 200 with `duplicate=true` and did
+  not add usage; a later event after dismissal returned HTTP 201 and totals reached 2 requests /
+  `$0.000240`.
+- **Hosted CI after the fix:** [run `47187210226`](https://github.com/Anshus9639/TokenBurn/actions/runs/47187210226)
+  passed on Node 22 (`v22.23.5`) and Node 24 (`v24.22.3`) at `338cc2f…`.
 
 ## Release note
 

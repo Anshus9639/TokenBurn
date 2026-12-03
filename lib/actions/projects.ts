@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { apiKeys, environments, features, projects } from "@/lib/db/schema";
 import { requireAction, clientMeta, AuthError } from "@/lib/auth";
-import { generateApiKey } from "@/lib/crypto";
+import { createProjectApiKey } from "@/lib/api-keys";
 import { writeAudit } from "@/lib/audit";
 import { slugify } from "@/lib/utils";
 import type { ActionState } from "./types";
@@ -136,64 +136,28 @@ export async function createApiKeyAction(_prev: ActionState, formData: FormData)
     const environmentId = String(formData.get("environmentId") ?? "") || null;
     const name = String(formData.get("name") ?? "").trim();
     const kind = String(formData.get("kind") ?? "live") === "test" ? "test" : "live";
-    if (!projectId) return { error: "Missing project." };
-    if (name.length < 2) return { error: "Give the key a descriptive name." };
-
-    const db = await getDb();
-    const projectRows = await db
-      .select({ id: projects.id, name: projects.name })
-      .from(projects)
-      .where(and(eq(projects.id, projectId), eq(projects.orgId, session.org.id)))
-      .limit(1);
-    if (!projectRows[0]) return { error: "Project not found." };
-
-    if (environmentId) {
-      const envRows = await db
-        .select({ id: environments.id })
-        .from(environments)
-        .where(and(eq(environments.id, environmentId), eq(environments.projectId, projectId)))
-        .limit(1);
-      if (!envRows[0]) return { error: "Environment not found for this project." };
-    }
-
-    const generated = generateApiKey(kind);
-    const [key] = await db
-      .insert(apiKeys)
-      .values({
-        orgId: session.org.id,
-        projectId,
-        environmentId,
-        name,
-        prefix: generated.prefix,
-        lastFour: generated.lastFour,
-        hash: generated.hash,
-        createdBy: session.user.email,
-      })
-      .returning({ id: apiKeys.id });
 
     const meta = await clientMeta();
-    await writeAudit(db, {
+    const result = await createProjectApiKey(await getDb(), {
       orgId: session.org.id,
+      projectId,
+      environmentId,
+      name,
+      kind,
       actorId: session.user.id,
       actorEmail: session.user.email,
-      action: "api_key.created",
-      targetType: "api_key",
-      targetId: key?.id ?? null,
-      summary: `Created ${kind} key "${name}" for ${projectRows[0].name}.`,
-      metadata: { prefix: generated.prefix, lastFour: generated.lastFour },
       ip: meta.ip,
       userAgent: meta.userAgent,
     });
+    if (!result.ok) return { error: result.error };
 
-    // Revalidate the project index, not the current project page. Revalidating the
-    // current route replaces the client tree and can discard the one-time key panel
-    // before the user copies it.
-    revalidatePath("/projects");
-    revalidatePath("/explorer");
+    // Deliberately no revalidatePath here. A revalidation in the same action response
+    // replaces the client tree and can reset useActionState before the one-time token
+    // panel renders. The client reloads only after the user dismisses the token.
     return {
       ok: true,
       message: "API key created. Copy it now — it is shown once.",
-      data: { id: key?.id, token: generated.plaintext, prefix: generated.prefix },
+      data: { id: result.key.id, token: result.key.token, prefix: result.key.prefix },
     };
   } catch (error) {
     if (error instanceof AuthError) return { error: error.message };
